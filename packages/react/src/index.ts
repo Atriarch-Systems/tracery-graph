@@ -4,7 +4,7 @@ export type { ActivityExplorerProps, LockedTarget } from './ActivityExplorer.js'
 // Re-exported so a host page (docs/SHARING.md "Image export": a "Download
 // image" button calling `graphRef.current?.toImage()`) does not need its own
 // direct dependency on @atriarch-systems/tracery-visualizer just for this one type.
-export type { ActivityGraphHandle } from '@atriarch-systems/tracery-visualizer';
+export type { ActivityGraphHandle, GraphMotion } from '@atriarch-systems/tracery-visualizer';
 
 export { Inspector } from './Inspector.js';
 export type { InspectorSelection } from './Inspector.js';

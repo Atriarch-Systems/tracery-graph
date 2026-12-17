@@ -315,3 +315,88 @@ for (const width of [1280, 2560]) for (const count of [2, 3, 6]) {
     }
   });
 }
+
+test('measure settled, streaming and idle canvas work', async ({ page }) => {
+  test.skip(!process.env.TRACERY_BENCH, 'opt-in performance comparison');
+  test.setTimeout(60_000);
+  const session = await page.context().newCDPSession(page);
+  await session.send('Performance.enable');
+  await page.addInitScript(() => {
+    const counts = { frames: 0, labels: 0, curves: 0 };
+    Object.assign(window, { counts });
+    const proto = CanvasRenderingContext2D.prototype;
+    for (const [method, counter] of [['clearRect','frames'],['fillText','labels'],['quadraticCurveTo','curves']] as const) {
+      const original = proto[method];
+      Object.assign(proto, { [method]: function (this: CanvasRenderingContext2D, ...args: unknown[]) {
+        if (this.canvas.isConnected) counts[counter]++;
+        return Reflect.apply(original, this, args);
+      } });
+    }
+  });
+  const events = bigEvents();
+  await prime(page, { type: 'snapshot', cursor: events.length, events, truncated: false });
+  await expect(page.locator('canvas').first()).toBeVisible();
+  await page.waitForTimeout(2200);
+  const taskTime = async () => (await session.send('Performance.getMetrics')).metrics.find(m => m.name === 'TaskDuration')!.value;
+  for (const phase of ['settled', 'streaming', 'idle']) {
+    await page.evaluate(({phase, count, t0}) => {
+      const w = window as unknown as { counts: Record<string, number>; __sendTraceryFrame: (f: unknown) => void; timer: number };
+      if (phase === 'settled') return;
+      clearInterval(w.timer);
+      let cursor = phase === 'idle' ? 200000 : 100000;
+      const send = (indices: number[]) => w.__sendTraceryFrame({type:'events',events:indices.map(i => ({
+        v:1,id:'change-'+(++cursor),ts:t0+cursor,flow:'flow:big',op:'op:'+i,node:'node:'+i,
+        type:phase==='idle'?'end':'update',...(phase==='idle'?{status:'success'}:{}),
+        context:{cursor},workspace:'default',cursor,receivedAt:t0
+      })),cursor});
+      if (phase === 'idle') send(Array.from({length:Math.floor(count/5)},(_,i)=>i*5+4));
+      else w.timer = window.setInterval(()=>send([4]),250);
+    }, {phase, count:BIG_NODES,t0:T0});
+    await page.waitForTimeout(1500);
+    await page.evaluate(() => Object.assign((window as unknown as { counts: object }).counts, {frames:0,labels:0,curves:0}));
+    const start = await taskTime();
+    await page.waitForTimeout(3000);
+    const busyMs = Math.round(1000*((await taskTime())-start));
+    const counts = await page.evaluate(() => (window as unknown as { counts: object }).counts);
+    console.log('canvas',phase,JSON.stringify({busyMs,...counts}));
+  }
+});
+
+for (const reduced of [false, true]) {
+  test(`live additions settle without repainting the base graph (reduced motion: ${reduced})`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: reduced ? 'reduce' : 'no-preference' });
+    const root = bigEvents()[0]!;
+    await prime(page, { type:'snapshot', cursor:1, events:[root], truncated:false });
+    await expect(page.locator('canvas').first()).toBeVisible();
+    await page.waitForTimeout(1500); // first camera fit
+    await page.evaluate((parent) => {
+      const samples: number[] = [];
+      const proto = CanvasRenderingContext2D.prototype;
+      const text = proto.fillText;
+      proto.fillText = function(label, ...args) {
+        if (label === 'Arrival') samples.push(this.globalAlpha);
+        return text.call(this, label, ...args);
+      };
+      Object.assign(window, { samples });
+      const w = window as unknown as { __sendTraceryFrame: (frame: unknown) => void };
+      w.__sendTraceryFrame({ type:'events', cursor:2, events:[{
+        ...parent, cursor:2, id:'live-arrival', root:false, node:'new', op:'new',
+        label:'Arrival', parentOp:parent.op, parentNode:parent.node,
+      }] });
+    }, root);
+    const samples = () => page.evaluate(() => (window as unknown as { samples: number[] }).samples);
+    await expect.poll(async () => (await samples()).at(-1)).toBe(1);
+    const alphas = await samples();
+    if (reduced) expect(alphas.every(a => a === 1)).toBe(true);
+    else expect(alphas.some(a => a < 1)).toBe(true);
+    await page.waitForTimeout(900);
+    const settled = (await samples()).length;
+    await page.waitForTimeout(350);
+    expect((await samples()).length).toBe(settled);
+    const layer = page.locator('canvas[aria-hidden="true"]');
+    await expect(layer).toHaveCount(reduced ? 0 : 1);
+    if (!reduced) {
+      await expect.poll(() => layer.evaluate(el => (el as HTMLCanvasElement).width)).toBeGreaterThan(0);
+    }
+  });
+}

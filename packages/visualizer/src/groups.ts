@@ -1,3 +1,4 @@
+import { easeOut, endsAt, progress } from './motion.js';
 import { box, type RuntimeNode } from './model.js';
 import type { ActivityGroup } from './types.js';
 import { DEFAULT_GRAPH_THEME, type GraphTheme } from './theme.js';
@@ -130,6 +131,8 @@ export function hitTestShape(shape: GroupHullShape, point: Point): boolean {
 export class HullCache {
   private version = Number.NaN;
   private members = new Map<string, RuntimeNode[]>();
+  private growth = new Map<string, RuntimeNode[] | null>();
+  private painted = new Map<string, GroupHullShape>();
   private shapes = new Map<string, GroupHullShape>();
 
   /** Drops everything unless `version` is the one the cache was filled for. */
@@ -138,6 +141,8 @@ export class HullCache {
     this.version = version;
     this.members.clear();
     this.shapes.clear();
+    this.growth.clear();
+    this.painted.clear();
   }
 
   membersOf(nodes: readonly RuntimeNode[], groups: readonly ActivityGroup[]): Map<string, RuntimeNode[]> {
@@ -145,7 +150,33 @@ export class HullCache {
     return this.members;
   }
 
+  // Animate only arriving members. Interpolate their card corners from a
+  // stationary member inside the existing hull, never their layout positions.
+  // Keep the drawn boundary for pointer tests between frames.
+  paintShape(id: string, members: readonly RuntimeNode[], now?: number): GroupHullShape {
+    this.painted.delete(id);
+    const final = this.shapeOf(id, members);
+    if (now === undefined) return final;
+    if (!this.growth.has(id)) this.growth.set(id, members.filter(n => endsAt(n.entry) > now));
+    const added = this.growth.get(id);
+    if (!added?.length || !added.some(n => endsAt(n.entry) > now)) {
+      this.growth.set(id, null);
+      return final;
+    }
+    const anchor = members.find(n => endsAt(n.entry) <= now);
+    if (!anchor) return final;
+    const shape = groupHullShape(members.map(n => {
+      if (endsAt(n.entry) <= now) return n;
+      const t = easeOut(progress(n.entry, now));
+      return { ...n, x: anchor.x + (n.x - anchor.x)*t, y: anchor.y + (n.y - anchor.y)*t };
+    }));
+    this.painted.set(id, shape);
+    return shape;
+  }
+
   shapeOf(groupId: string, members: readonly RuntimeNode[]): GroupHullShape {
+    const drawn = this.painted.get(groupId);
+    if (drawn) return drawn;
     let shape = this.shapes.get(groupId);
     if (!shape) { shape = groupHullShape(members); this.shapes.set(groupId, shape); }
     return shape;
@@ -187,12 +218,12 @@ export function drawGroupHull(ctx: CanvasRenderingContext2D, group: ActivityGrou
 
 /** Draws every configured group with live members, beneath the nodes. Call from
  * `onRenderFramePre` so hulls land under the node/link canvas objects. */
-export function drawGroups(ctx: CanvasRenderingContext2D, groups: readonly ActivityGroup[], nodes: readonly RuntimeNode[], theme: GraphTheme = DEFAULT_GRAPH_THEME, cache?: HullCache) {
+export function drawGroups(ctx: CanvasRenderingContext2D, groups: readonly ActivityGroup[], nodes: readonly RuntimeNode[], theme: GraphTheme = DEFAULT_GRAPH_THEME, cache?: HullCache, now?: number) {
   if (groups.length === 0) return;
   const members = cache ? cache.membersOf(nodes, groups) : groupMembers(nodes, groups);
   for (const group of groups) {
     const list = members.get(group.id) ?? [];
-    drawGroupHull(ctx, group, list, theme, cache && list.length > 0 ? cache.shapeOf(group.id, list) : undefined);
+    drawGroupHull(ctx, group, list, theme, cache && list.length > 0 ? cache.paintShape(group.id, list, now) : undefined);
   }
 }
 

@@ -14,7 +14,7 @@
  */
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityGraph, placeBranches } from '@atriarch-systems/tracery-visualizer';
-import type { ActivityGraphHandle, ActivityGroup, Placement } from '@atriarch-systems/tracery-visualizer';
+import type { ActivityGraphHandle, ActivityGroup, GraphMotion, Placement } from '@atriarch-systems/tracery-visualizer';
 import type { ActivityNode, NodeData, NodePresentation, NodeRecord, Flow, Scope } from '@atriarch-systems/tracery-core';
 import type { ReactNode, CSSProperties, Ref } from 'react';
 import type { ActivitySource } from './source.js';
@@ -101,6 +101,7 @@ export interface ActivityExplorerProps {
    * step. Default: follow the user's `prefers-reduced-motion` setting.
    */
   readonly reducedMotion?: boolean;
+  readonly motion?: GraphMotion | false;
 }
 
 const SCOPE_MODES: readonly ScopeMode[] = ['flow', 'ancestors', 'trace'];
@@ -440,6 +441,7 @@ export function ActivityExplorer(props: ActivityExplorerProps) {
                 theme={theme?.graph}
                 layoutMode="guided"
                 reducedMotion={reducedMotion}
+                motion={props.motion}
                 layoutKey={scope ? (scope.mode === 'trace' ? `trace:${scope.trace}` : `${scope.mode}:${scope.flow}`) : 'none'}
                 selectedNodeId={selectedNodeId}
                 onNodeSelect={(node) => setSelectedNodeId(node?.id ?? null)}

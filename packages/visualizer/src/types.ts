@@ -82,6 +82,15 @@ export interface ActivityGraphHandle {
    */
   toImage(options?: CaptureOptions): Promise<Blob>;
 }
+/** Timings in milliseconds. Zero disables an effect. */
+export interface GraphMotion {
+  readonly enterMs?: number;
+  readonly edgeMs?: number;
+  readonly exitMs?: number;
+  readonly successMs?: number;
+  readonly errorMs?: number;
+  readonly pulse?: boolean;
+}
 export interface ActivityGraphProps<NodeData = unknown, EdgeData = unknown> {
   readonly nodes: readonly ActivityNode<NodeData>[];
   readonly edges: readonly ActivityEdge<EdgeData>[];
@@ -107,6 +116,8 @@ export interface ActivityGraphProps<NodeData = unknown, EdgeData = unknown> {
   readonly view?: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
   /** Guided layout preserves assigned positions; links do not pull cards together. */
   readonly layoutMode?: 'force' | 'guided';
+  /** Animate changes after the first snapshot in each layout. False disables motion. */
+  readonly motion?: GraphMotion | false;
   readonly reducedMotion?: boolean;
   readonly className?: string;
   readonly style?: CSSProperties;

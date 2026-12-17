@@ -275,7 +275,7 @@ generous for genuinely long-running work).
 ## Docker
 
 ```
-docker run --rm -p 127.0.0.1:8971:8971 -e TRACERY_AUTH=none atriarchsystems/tracery-hub:0.1.6
+docker run --rm -p 127.0.0.1:8971:8971 -e TRACERY_AUTH=none atriarchsystems/tracery-hub:0.1.7
 ```
 
 The local example explicitly opts out of authentication and publishes the port
@@ -286,7 +286,7 @@ configure a real key:
 docker run --rm -p 8971:8971 \
   --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
   -e TRACERY_API_KEYS='[{"id":"me","key":"CHANGE_ME","workspace":"default","roles":["ingest","read","admin"]}]' \
-  atriarchsystems/tracery-hub:0.1.6
+  atriarchsystems/tracery-hub:0.1.7
 ```
 
 Use `--read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges`

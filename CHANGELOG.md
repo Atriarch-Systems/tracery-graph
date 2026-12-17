@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## v0.1.7
+
+Core, client, React and hub 0.1.7, visualizer 0.5.0. The event contract is unchanged.
+If you depend directly on visualizer 0.4.x, update your version range to ^0.5.0.
+
+- Live nodes fade and grow into place, new edges draw toward their targets
+  and guided group outlines expand. Completion, errors and removal get brief
+  transitions. The first snapshot in each layout appears immediately.
+- ActivityGraph and ActivityExplorer accept a motion prop for timing and pulse
+  controls. They respect the system reduced-motion preference by default.
+- Running indicators redraw on a separate canvas. A settled graph can pause
+  the force renderer while work continues. Offscreen cards skip painting.
+- Browser tests cover live entry, reduced motion and idle rendering. Set
+  TRACERY_BENCH=1 for the optional 320-node canvas benchmark.
+
 ## v0.1.6
 
 Core, client, React and hub 0.1.6, visualizer 0.4.1. The event contract is unchanged.

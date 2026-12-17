@@ -1,6 +1,6 @@
 {
   "name": "@atriarch-systems/tracery-visualizer",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "license": "Apache-2.0",
   "description": "React component for interactive, live activity graphs with customizable nodes, directed edges, layouts, and groups.",
   "type": "module",

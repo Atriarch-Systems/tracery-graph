@@ -4,6 +4,8 @@ import type { ForceGraphMethods, ForceGraphProps } from 'react-force-graph-2d';
 import { forceCollide } from 'd3-force';
 import type { ActivityGraphProps, ActivityNode, ActivityGroup } from './types.js';
 import { emptyGraph, reconcile, sameStructure, box, isNodeActive, type RuntimeGraph, type RuntimeNode, type RuntimeEdge } from './model.js';
+import { PulseLayer } from './pulses.js';
+import { endsAt, timings, repaintUntil, type Exit } from './motion.js';
 import { drawNode, drawLink } from './drawing.js';
 import { drawGroups, groupAlpha, HullCache, hitTestShape } from './groups.js';
 import { resolveGraphTheme } from './theme.js';
@@ -54,6 +56,11 @@ export function ActivityGraph<N = unknown, E = unknown>(props: ActivityGraphProp
   const host = useRef<HTMLDivElement>(null);
   const api = useRef<ForceGraphMethods<RuntimeNode, RuntimeEdge> | undefined>(undefined);
   const runtime = useRef<RuntimeGraph>(emptyGraph());
+  const exits = useRef<Exit[]>([]);
+  const overlay = useRef<HTMLCanvasElement>(null);
+  const pulses = useRef(new PulseLayer());
+  const frameTime = useRef(0);
+  const viewport = useRef({ left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity });
   const lastKey = useRef(layoutKey);
   const lastMode = useRef(props.layoutMode);
   const lastClick = useRef<DoubleClickState>(emptyDoubleClickState());
@@ -78,7 +85,7 @@ export function ActivityGraph<N = unknown, E = unknown>(props: ActivityGraphProp
   const [visible, setVisible] = useState(true);
   /** Hit canvas refresh token: a new `nodePointerAreaPaint` makes force-graph repaint it at once. */
   const [hitVersion, setHitVersion] = useState(0);
-  /** True while the animated parts of the graph (pulses, fades, travelling dots) need every frame. */
+  /** True while the animated parts of the graph (entrances, fades, travelling dots) need every frame. */
   const [animating, setAnimating] = useState(false);
   /** True while a group drag moves nodes outside the force engine. */
   const [dragging, setDragging] = useState(false);
@@ -86,7 +93,8 @@ export function ActivityGraph<N = unknown, E = unknown>(props: ActivityGraphProp
   const [localSelected, setLocalSelected] = useState<string | null>(null);
   const [Renderer, setRenderer] = useState<ComponentType<ForceGraphProps<RuntimeNode, RuntimeEdge> & { ref?: typeof api }> | null>(null);
   const [loadError, setLoadError] = useState(false);
-  const reduced = props.reducedMotion ?? systemReduced;
+  const reduced = (props.reducedMotion ?? systemReduced) || props.motion === false;
+  const pulse = !reduced && props.motion?.pulse !== false;
   const selected = props.selectedNodeId === undefined ? localSelected : props.selectedNodeId;
   const { x = 0, y = 0, width = 1220, height = 660 } = props.view ?? {};
   const guided = props.layoutMode === 'guided';
@@ -115,15 +123,27 @@ export function ActivityGraph<N = unknown, E = unknown>(props: ActivityGraphProp
   useEffect(() => {
     const modeChanged = lastMode.current !== props.layoutMode;
     lastMode.current = props.layoutMode;
-    const previous = lastKey.current === layoutKey ? runtime.current : emptyGraph();
+    const reset = lastKey.current !== layoutKey;
+    const previous = reset ? emptyGraph() : runtime.current;
+    if (reset || reduced) exits.current = [];
+    const motion = reduced ? undefined : {
+      ...timings(latest.current.motion || undefined), now: Date.now(), exits: exits.current,
+    };
+    const geometryChanged = previous.nodes.some((n, i) => {
+      const spec = nodes[i];
+      return !spec || n.spec.group !== spec.group || n.spec.presentation?.width !== spec.presentation?.width ||
+        n.spec.presentation?.height !== spec.presentation?.height || (spec.position?.anchored &&
+          (spec.position.x !== n.homeX || spec.position.y !== n.homeY));
+    });
     lastKey.current = layoutKey;
-    const next = reconcile(previous, nodes, edges, props.layoutMode);
+    const next = reconcile(previous, nodes, edges, props.layoutMode, motion);
     runtime.current = next;
+    const changed = reset || modeChanged || !sameStructure(previous, next);
+    if (!changed && !geometryChanged) return;
     layoutVersion.current++;
-    if (!modeChanged && previous.nodes.length > 0 && sameStructure(previous, next)) return;
-    setGraph(next);
+    if (changed) setGraph(next);
     refreshHitArea();
-  }, [nodes, edges, layoutKey, props.layoutMode, refreshHitArea]);
+  }, [nodes, edges, layoutKey, props.layoutMode, reduced, refreshHitArea]);
 
   useEffect(() => {
     if (!host.current) return;
@@ -151,11 +171,11 @@ export function ActivityGraph<N = unknown, E = unknown>(props: ActivityGraphProp
       (link: RuntimeEdge) => (link.spec.kind === 'data' || link.spec.kind === 'spawn') ? 0 : 0.025);
     // Guided cards are pinned, so collisions can never move one; leaving the force out saves a quadtree per tick.
     force.d3Force('collision', guided ? null : forceCollide<RuntimeNode>(n => Math.hypot(box(n).w, box(n).h) / 2 + 9).strength(.85));
-    force.d3Force('home', (alpha: number) => {
+    force.d3Force('home', guided ? null : (alpha: number) => {
       for (const n of runtime.current.nodes) {
         if (n.spec.position?.anchored || n.placed) continue;
-        n.vx = (n.vx ?? 0) + (n.homeX - n.x) * alpha * (guided ? .8 : .09);
-        n.vy = (n.vy ?? 0) + (n.homeY - n.y) * alpha * (guided ? .8 : .09);
+        n.vx = (n.vx ?? 0) + (n.homeX - n.x) * alpha * .09;
+        n.vy = (n.vy ?? 0) + (n.homeY - n.y) * alpha * .09;
       }
     });
   }, [Renderer, guided]);
@@ -165,37 +185,43 @@ export function ActivityGraph<N = unknown, E = unknown>(props: ActivityGraphProp
     api.current?.zoom(Math.min(size.width / Math.max(1, width), size.height / Math.max(1, height)));
   }, [Renderer, size.width, size.height, x, y, width, height, layoutKey]);
 
-  // Which parts of the graph are animated right now: a running node pulses, and entering, updating,
-  // completing and removed nodes and edges fade for a moment. Only then does the canvas repaint every
-  // frame; otherwise it repaints on change (see `autoPauseRedraw` below).
+  // Only finite transitions keep force-graph painting. A breathing indicator
+  // lives on its own layer and never wakes the force engine or the hit canvas.
   useEffect(() => {
     const now = Date.now();
-    if (!reduced && nodes.some(n => isNodeActive(n, now))) { setAnimating(true); return; }
-    const transitions = [...nodes.map(n => n.activity), ...edges.map(l => l.activity)];
-    const until = transitions.reduce((max, a) => Math.max(max, (a?.enteredAt ?? 0) + 450,
-      (a?.removedAt ?? 0) + 1000, (a?.completedAt ?? 0) + 1000, (a?.updatedAt ?? 0) + 850), now);
-    if (until <= now) { setAnimating(false); return; }
-    setAnimating(true);
-    const timer = setTimeout(() => setAnimating(false), Math.max(500, until - now + 30));
+    const until = reduced ? 0 : repaintUntil(runtime.current, exits.current, now);
+    setAnimating(until > now);
+    if (until <= now) return;
+    const timer = setTimeout(() => {
+      exits.current = [];
+      setAnimating(false);
+    }, until - now + 32);
     return () => clearTimeout(timer);
-  }, [nodes, edges, reduced]);
+  }, [nodes, edges, reduced, layoutKey]);
 
-  // Frame loop: running while the tab is visible and anything is moving or animating. When the layout
-  // engine has stopped and nothing animates, the loop is paused after a short grace period. Never
-  // while the engine is still cooling down: freezing it mid-cooldown makes the next pointerdown replay
-  // the remaining ticks in one burst. Every interaction and data change resumes it.
-  useEffect(() => {
+  const idleTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const wake = useCallback(() => {
+    if (!visible) return;
     const force = api.current;
     if (!force) return;
-    if (!visible) { force.pauseAnimation(); return; }
+    clearTimeout(idleTimer.current);
     force.resumeAnimation();
     if (animating || dragging) return;
-    const timer = setTimeout(() => { if (!engineRunning.current) force.pauseAnimation(); }, IDLE_PAUSE_MS);
-    return () => clearTimeout(timer);
-  }, [Renderer, visible, animating, dragging, engineStops, nodes, edges, selected, reduced, hitVersion]);
+    idleTimer.current = setTimeout(() => {
+      if (!engineRunning.current && !pointerDragging.current) force.pauseAnimation();
+    }, IDLE_PAUSE_MS);
+  }, [visible, animating, dragging]);
 
-  /** Wakes the frame loop (it may be paused when idle); the idle effect above pauses it again later. */
-  const wake = useCallback(() => { api.current?.resumeAnimation(); }, []);
+  useEffect(() => {
+    if (!visible) api.current?.pauseAnimation();
+    else wake();
+    return () => clearTimeout(idleTimer.current);
+  }, [Renderer, visible, engineStops, nodes, edges, selected, reduced, hitVersion, wake, size, props.theme, props.groups, pulse]);
+
+  useEffect(() => {
+    const layer = pulses.current;
+    return () => layer.stop();
+  }, [visible, pulse]);
 
   const fitView = (durationMs = reduced ? 0 : 400) => {
     const force = api.current;
@@ -232,7 +258,7 @@ export function ActivityGraph<N = unknown, E = unknown>(props: ActivityGraphProp
     }, options);
     return captureToBlob(captured);
   };
-  useImperativeHandle(apiRef, () => ({ fitView, toImage }), [reduced, size.width, size.height]);
+  useImperativeHandle(apiRef, () => ({ fitView, toImage }), [reduced, size.width, size.height, wake]);
 
   const groups = props.groups ?? [];
   // Groups arrive as a fresh array every render; what matters to painting is their content.
@@ -248,17 +274,39 @@ export function ActivityGraph<N = unknown, E = unknown>(props: ActivityGraphProp
   // Canvas callbacks. Each one is a stable identity that changes exactly when something it draws
   // changes (selection, theme, groups, data...), and force-graph repaints on that change; unrelated
   // renders leave them alone.
-  const paintNode = useCallback((n: RuntimeNode, ctx: CanvasRenderingContext2D) =>
-    drawNode(n, ctx, selected ?? null, reduced, groupAlpha(n, dimmedGroups), theme, shadows),
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- nodes/edges: a data change mutates the runtime nodes in place, and the new identity is what requests the repaint
-  [selected, reduced, dimmedGroups, theme, shadows, nodes, edges]);
-  const paintLink = useCallback((l: RuntimeEdge, ctx: CanvasRenderingContext2D) => drawLink(l, ctx, selected ?? null, reduced, theme, shadows),
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const paintNode = useCallback((n: RuntimeNode, ctx: CanvasRenderingContext2D) => {
+    const now = frameTime.current;
+    const { left, top, right, bottom } = viewport.current;
+    const { w, h } = box(n);
+    if (n.x + w/2 < left || n.x - w/2 > right || n.y + h/2 < top || n.y - h/2 > bottom) return;
+    drawNode(n, ctx, selected ?? null, reduced, groupAlpha(n, dimmedGroups), theme, shadows, now, undefined, true);
+    if (pulse && isNodeActive(n.spec, now) && endsAt(n.entry) <= now &&
+        (n.spec.activity?.enteredAt ?? 0) + 450 <= now) pulses.current.active.push(n);
+  // animating requests one final paint at rest even if the last animated frame was delayed.
+  }, [selected, reduced, dimmedGroups, theme, shadows, nodes, edges, pulse, animating, visible]);
+  const paintLink = useCallback((l: RuntimeEdge, ctx: CanvasRenderingContext2D) =>
+    drawLink(l, ctx, selected ?? null, reduced, theme, shadows, frameTime.current),
   [selected, reduced, theme, shadows, nodes, edges]);
   const paintGroups = useCallback((ctx: CanvasRenderingContext2D) => {
+    const now = frameTime.current = Date.now();
+    // The force-graph canvas already includes zoom, translation and pixel ratio.
+    // Cull only the visible paint, leaving the simulation and hit canvas intact.
+    const { a, d, e, f } = ctx.getTransform();
+    const pad = 20 + 32 / a; // spawn offset in graph units plus screen-space shadows
+    viewport.current = {
+      left: -e/a - pad, top: -f/d - pad,
+      right: (ctx.canvas.width-e)/a + pad, bottom: (ctx.canvas.height-f)/d + pad,
+    };
+    pulses.current.active.length = 0;
     hulls.current.sync(layoutVersion.current);
-    drawGroups(ctx, groupsRef.current, runtime.current.nodes, theme, hulls.current);
-  }, [theme]);
+    drawGroups(ctx, groupsRef.current, runtime.current.nodes, theme, hulls.current, guided && !reduced ? now : undefined);
+    for (const {node, fade} of exits.current) {
+      if (endsAt(fade) > now) drawNode(node, ctx, null, false, groupAlpha(node, dimmedGroups), theme, false, now, fade, true);
+    }
+  }, [theme, dimmedGroups, guided, reduced]);
+  const paintPulses = useCallback((ctx: CanvasRenderingContext2D) => {
+    if (overlay.current && visible) pulses.current.render(overlay.current, ctx, theme, dimmedGroups, selected);
+  }, [theme, dimmedGroups, selected, visible]);
   const paintPointerArea = useCallback((n: RuntimeNode, color: string, ctx: CanvasRenderingContext2D) => {
     const { w, h } = box(n); ctx.fillStyle = color; ctx.fillRect(n.x - w / 2, n.y - h / 2, w, h);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- hitVersion is the refresh token, not an input
@@ -469,7 +517,7 @@ export function ActivityGraph<N = unknown, E = unknown>(props: ActivityGraphProp
     {Renderer && <Renderer ref={api} graphData={graph} width={size.width} height={size.height}
       backgroundColor="rgba(0,0,0,0)" nodeCanvasObject={paintNode}
       linkCanvasObject={paintLink}
-      onRenderFramePre={paintGroups}
+      onRenderFramePre={paintGroups} onRenderFramePost={paintPulses}
       nodeLabel={hideLabel} linkLabel={hideLabel}
       // Repaint every frame only while something animates or moves; otherwise on change. The hit canvas
       // is repainted on its own schedule (see refreshHitArea), so a still graph costs no frames.
@@ -480,6 +528,8 @@ export function ActivityGraph<N = unknown, E = unknown>(props: ActivityGraphProp
       onEngineTick={handleEngineTick} onEngineStop={handleEngineStop} onZoomEnd={handleZoomEnd}
       // Guided cards are all pinned, so one tick finishes the layout: a drop must not restart a hundred-tick simulation.
       d3VelocityDecay={.62} d3AlphaDecay={.035} cooldownTicks={guided || reduced ? 1 : 100} minZoom={.25} maxZoom={2.5} />}
+    {Renderer && pulse && <canvas ref={overlay} aria-hidden="true" width={0} height={0}
+      style={{ position:'absolute', inset:0, width:'100%', height:'100%', pointerEvents:'none' }} />}
     {loadError && <p role="alert">The graph renderer could not be loaded.</p>}
     <span aria-live="polite" style={{ position:'absolute', width:1, height:1, overflow:'hidden', clipPath:'inset(50%)' }}>
       {selectedNode?.label ?? 'No node selected'}

@@ -1,6 +1,6 @@
 {
   "name": "@atriarch-systems/tracery-react",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "license": "Apache-2.0",
   "description": "React explorer for Tracery Graph with live activity graphs, flow navigation, and operation inspection.",
   "type": "module",
@@ -24,9 +24,9 @@
     "react-dom": ">=18 <20"
   },
   "dependencies": {
-    "@atriarch-systems/tracery-core": "^0.1.6",
-    "@atriarch-systems/tracery-visualizer": "^0.4.1",
-    "@atriarch-systems/tracery-client": "^0.1.6"
+    "@atriarch-systems/tracery-core": "^0.1.7",
+    "@atriarch-systems/tracery-visualizer": "^0.5.0",
+    "@atriarch-systems/tracery-client": "^0.1.7"
   },
   "devDependencies": {
     "typescript": "^5.6.0",

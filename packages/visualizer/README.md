@@ -63,20 +63,49 @@ separate from the objects you provide.
 
 All times are epoch milliseconds. `highlighted` lights an item; `completedAt` fades that highlight to gray; `removedAt` fades it out. The application removes expired items from its arrays. `updatedAt` animates a call traveling along an edge. Distinct edge IDs preserve incoming/outgoing and different relationship counts. Edge curvature, labels and accent are caller configuration. An edge's label pill is drawn when its `count` is above 1, when `showLabel` is set, or when either end is selected; it reads `invoke` for a single edge and `invoke ×3` for a repeated one, and an unnamed single edge has no pill. Different node types are presets of the same card, not renderer subclasses.
 
-Executing nodes pulse with a breathing border and halo. `active` defaults to `status === 'running'`; set it explicitly to preserve an error state while another operation on the same node is still executing. Completed or unhighlighted nodes never pulse. Reduced motion keeps a static active border and indicator.
+Executing nodes pulse with a breathing border and indicator. `active` defaults to `status === 'running'`; set it explicitly to preserve an error state while another operation on the same node is still executing. Completed or unhighlighted nodes never pulse. Reduced motion keeps a static active border and indicator.
 
 Give the host a nonzero height. Supply `apiRef` for `fitView()`, `view` for initial framing, and `layoutKey` to reset remembered positions between isolated workspaces. Controlled selection uses `selectedNodeId` and `onNodeSelect`. `onNodeMove` reports drag positions without mutating application state; `onGroupMove` reports a whole-group drag the same way — see "Draggable groups" below. `onNodeActivate` reports a double-click or an Enter keypress on the selected node — see "Groups and traces" below. Arrow keys select nodes, Enter activates the selected node, Escape clears, and F fits the view. Reduced motion follows system settings or an explicit prop. Drawing pauses after settling/fading and while hidden/offscreen.
 
 The renderer is loaded only in a browser, so importing the package during SSR is safe. Fonts use system-ui and no global stylesheet is installed. Consumers can freely wrap the component with their own toolbar, inspector and overlays.
+
+## Live motion
+
+The first nonempty snapshot appears immediately, including after a `layoutKey`
+change. Keep IDs stable between updates. New cards fade in and grow from 92%
+to full size. A child connected by a `spawn` edge starts slightly closer to
+its parent. Edges draw toward their targets, and guided group outlines expand
+as cards arrive. These effects leave the layout coordinates intact.
+
+Running cards pulse. Completion adds a brief glint and an error flashes red.
+Dropping a card from `nodes` immediately removes it from hit testing and the
+simulation while its image fades away. If you supply `activity.enteredAt` or
+`activity.removedAt`, that timestamp controls the corresponding fade instead.
+
+Both `ActivityGraph` and `ActivityExplorer` accept a partial `GraphMotion`
+object. These are the defaults in milliseconds.
+
+```tsx
+<ActivityGraph
+  nodes={nodes}
+  edges={edges}
+  motion={{ enterMs: 300, edgeMs: 250, exitMs: 300, successMs: 500, errorMs: 400, pulse: true }}
+/>
+```
+
+Use `motion={{ pulse: false }}` to keep a static running indicator, or set any
+duration to zero to skip that effect. The graph honors the system reduced-motion
+preference by default. Pass `motion={false}` to disable motion for everyone.
 
 ## Performance notes
 
 - The hit (pointer) canvas is refreshed straight after a drop, a settle and a
   pan or zoom, so a card dropped somewhere can be grabbed there at once
   (force-graph otherwise repaints it at most every 800 ms).
-- The canvas repaints every frame only while something pulses, fades or moves
-  (`autoPauseRedraw`); a still graph costs no frames and its frame loop pauses
-  once the layout engine has stopped. The loop is never paused mid-cooldown.
+- Running indicators use a transparent canvas capped at 30 frames per second
+  while the graph is settled. Only visible active cards pulse. The main canvas
+  can pause between updates, and both layers pause while hidden. When the last
+  pulse stops, the overlay releases its pixel buffer.
 - In `layoutMode="guided"` a drop pins the card and repaints; it does not
   restart the force simulation (`cooldownTicks` is 1, the collision force is off).
 - A data-only update (labels, status, activity) keeps the existing graph and

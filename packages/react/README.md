@@ -102,9 +102,15 @@ interface ActivityExplorerProps {
   showNodeList?: boolean;                 // default true
   nodeListCollapsible?: boolean;          // default false: adds a "Nodes (N)" toggle
   nodeListInitiallyCollapsed?: boolean;   // with nodeListCollapsible, start collapsed
+  motion?: GraphMotion | false;           // optional live transitions and running indicators
   reducedMotion?: boolean;                // forwarded to the graph; default: the user's OS setting
 }
 ```
+
+Use `motion={{ enterMs: 200, pulse: false }}` to shorten the fade-in and keep
+running indicators static. Set `motion={false}` to disable all graph motion.
+The [visualizer motion guide](https://www.npmjs.com/package/@atriarch-systems/tracery-visualizer#live-motion)
+lists the defaults. You can import `GraphMotion` from this package.
 
 New in 0.1.2:
 

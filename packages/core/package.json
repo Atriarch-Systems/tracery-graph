@@ -1,6 +1,6 @@
 {
   "name": "@atriarch-systems/tracery-core",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "license": "Apache-2.0",
   "description": "Tracery Graph event validation, activity history, flow and trace assembly, and graph projection for Node.js and browsers.",
   "type": "module",
