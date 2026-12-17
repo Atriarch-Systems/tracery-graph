@@ -14,6 +14,7 @@ test('manual release creates an annotated tag at the tested commit and starts as
     if (route === '/git/refs') return { object: { type: 'tag', sha: tagSha } };
     if (route === `/git/tags/${tagSha}`) return { object: { type: 'commit', sha } };
     if (route.startsWith('/releases/tags/')) return null;
+    if (route.startsWith('/releases?')) return [];
     if (route === '/releases') return { id: 1, ...options.body };
     throw Error(route);
   };
@@ -81,4 +82,19 @@ test('release evidence includes each architecture source archive but not saved i
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
+});
+
+test('publish reuses the preflight draft even when the tag lookup only sees public releases', async () => {
+  const draft = { id: 9, draft: true, tag_name: tag, target_commitish: sha };
+  const api = async (route, options) => {
+    assert(!options?.method, 'must not create a second release');
+    if (route.startsWith('/git/ref/')) return { object: { type: 'commit', sha } };
+    if (route.startsWith('/releases/tags/')) return null;
+    if (route === '/releases?per_page=100&page=1') return Array(100).fill({ ...draft, tag_name: 'v0.1.0' });
+    if (route === '/releases?per_page=100&page=2') return [draft];
+    throw Error(route);
+  };
+  assert.equal(await ensureDraftRelease(api, tag, sha), draft);
+  draft.target_commitish = 'c'.repeat(40);
+  await assert.rejects(ensureDraftRelease(api, tag, sha), /another commit/);
 });

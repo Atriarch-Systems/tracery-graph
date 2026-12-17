@@ -187,15 +187,15 @@ were actually published before this step. Use the final version/namespace if it
 changed during release preparation.
 
 ```sh
-npx --yes @atriarch-systems/tracery-hub@0.1.1
+npx --yes @atriarch-systems/tracery-hub@0.1.6
 ```
 
 PASS: <http://127.0.0.1:8971/ui/> loads from the registry-installed package. Stop
 with Ctrl-C. Then, on a machine without a locally built image under this tag:
 
 ```sh
-docker pull atriarchsystems/tracery-hub:0.1.1
-docker run --rm -p 127.0.0.1:18972:8971 -e TRACERY_AUTH=none atriarchsystems/tracery-hub:0.1.1
+docker pull atriarchsystems/tracery-hub:0.1.6
+docker run --rm -p 127.0.0.1:18972:8971 -e TRACERY_AUTH=none atriarchsystems/tracery-hub:0.1.6
 ```
 
 PASS: <http://127.0.0.1:18972/ui/> works. Record the pulled digest and architecture.

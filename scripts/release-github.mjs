@@ -29,7 +29,20 @@ export async function ensureReleaseTag(api, tag, sha) {
 }
 export async function ensureDraftRelease(api, tag, sha) {
   await ensureReleaseTag(api, tag, sha);
-  return await api(`/releases/tags/${tag}`, { missing: true }) ?? await api('/releases', {
+  // The tag endpoint only returns published releases. The authenticated list
+  // also includes the draft created by preflight in a separate job.
+  const published = await api(`/releases/tags/${tag}`, { missing: true });
+  if (published) return published;
+  for (let page = 1; ; page++) {
+    const releases = await api(`/releases?per_page=100&page=${page}`);
+    const draft = releases.find(release => release.draft && release.tag_name === tag);
+    if (draft) {
+      if (draft.target_commitish !== sha) throw Error('Release draft targets another commit');
+      return draft;
+    }
+    if (releases.length < 100) break;
+  }
+  return api('/releases', {
     method: 'POST', body: { tag_name: tag, target_commitish: sha, name: `Tracery Graph ${tag}`, generate_release_notes: true, draft: true },
   });
 }

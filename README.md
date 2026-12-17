@@ -48,7 +48,7 @@ The graph is `Workspace → Trace → Flow → Node → Op`.
 npm install @atriarch-systems/tracery-client                                # emitter SDK + hub read client
 npm install @atriarch-systems/tracery-core @atriarch-systems/tracery-react   # embed the explorer
 npx @atriarch-systems/tracery-hub                                          # run the hub
-docker pull atriarchsystems/tracery-hub:0.1.1
+docker pull atriarchsystems/tracery-hub:0.1.6
 ```
 
 The Python client is not on PyPI yet. Install it from a checkout (Python >=3.11, no dependencies):
@@ -61,7 +61,7 @@ python -m pip install ./tracery-graph/clients/python
 **From source**, for contributors or to run the latest `main` (Node.js >=22.13):
 
 ```sh
-git clone https://github.com/Atriarch-Systems/tracery-graph.git   # add --branch v0.1.1 for the tagged release
+git clone https://github.com/Atriarch-Systems/tracery-graph.git   # add --branch v0.1.6 for the tagged release
 cd tracery-graph
 npm ci
 npm run build
@@ -423,7 +423,7 @@ The Claude Code plugin appends every event to an on-disk spool before sending. I
 The image binds `0.0.0.0`, so it needs keys or an explicit opt-out. For a local trial, opt out and publish the port on loopback only:
 
 ```sh
-docker run --rm -p 127.0.0.1:8971:8971 -e TRACERY_AUTH=none atriarchsystems/tracery-hub:0.1.1
+docker run --rm -p 127.0.0.1:8971:8971 -e TRACERY_AUTH=none atriarchsystems/tracery-hub:0.1.6
 ```
 
 For anything another person or machine reaches, configure keys, keep data on a named volume and lock the container down:
@@ -433,7 +433,7 @@ docker run -d --name tracery-hub -p 8971:8971 \
   --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
   -e TRACERY_STORE=sqlite -v tracery-data:/data \
   -e TRACERY_API_KEYS='[{"id":"me","key":"CHANGE_ME","workspace":"default","roles":["ingest","read","admin"]}]' \
-  atriarchsystems/tracery-hub:0.1.1
+  atriarchsystems/tracery-hub:0.1.6
 ```
 
 Use `--read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges` for every hub container. The hub writes only to `/data` and `/tmp`, needs no Linux capabilities and never needs to gain privileges.
@@ -463,14 +463,14 @@ Image tags:
 
 | Tag | Contents |
 |---|---|
-| `0.1.1`, `latest` | Multi-platform; Docker picks amd64 or arm64. |
-| `0.1.1-amd64`, `latest-amd64` | Linux amd64 only. |
-| `0.1.1-arm64`, `latest-arm64` | Linux arm64 only. |
+| `0.1.6`, `latest` | Multi-platform; Docker picks amd64 or arm64. |
+| `0.1.6-amd64`, `latest-amd64` | Linux amd64 only. |
+| `0.1.6-arm64`, `latest-arm64` | Linux arm64 only. |
 | `<version>-sources`, `<version>-sources-amd64`, `<version>-sources-arm64` | Matching OS package sources (not runnable). From v0.1.2. |
 
 ## Kubernetes
 
-[`apps/hub/helm`](apps/hub/helm/README.md) is a Helm chart (Deployment, Service, optional Ingress and ServiceMonitor, keys inline or from an existing Secret), and [`apps/hub/k8s`](apps/hub/k8s) has plain manifests. Both default to SQLite on a PVC with one replica; the chart refuses `replicaCount > 1` unless `config.store` is `postgres`. Both use the matching published image (`0.1.1`) by default. To run your own build, push it to your registry and set `image.repository` and `image.tag`.
+[`apps/hub/helm`](apps/hub/helm/README.md) is a Helm chart (Deployment, Service, optional Ingress and ServiceMonitor, keys inline or from an existing Secret), and [`apps/hub/k8s`](apps/hub/k8s) has plain manifests. Both default to SQLite on a PVC with one replica; the chart refuses `replicaCount > 1` unless `config.store` is `postgres`. Both use the matching published image (`0.1.6`) by default. To run your own build, push it to your registry and set `image.repository` and `image.tag`.
 
 ```sh
 helm install tracery-hub apps/hub/helm --namespace tracery --create-namespace -f my-values.yaml
@@ -499,7 +499,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: hub
-          image: atriarchsystems/tracery-hub:0.1.1
+          image: atriarchsystems/tracery-hub:0.1.6
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -554,13 +554,13 @@ Ask Claude for the activity link, or run `/tracery-graph:activity`, to get the h
 
 | Package | Path | Version | License |
 |---|---|---|---|
-| `@atriarch-systems/tracery-core` | `packages/core` | 0.1.1 | Apache-2.0 |
-| `@atriarch-systems/tracery-visualizer` | `packages/visualizer` | 0.3.1 | Apache-2.0 |
-| `@atriarch-systems/tracery-client` | `packages/client` | 0.1.1 | Apache-2.0 |
-| `@atriarch-systems/tracery-react` | `packages/react` | 0.1.1 | Apache-2.0 |
+| `@atriarch-systems/tracery-core` | `packages/core` | 0.1.6 | Apache-2.0 |
+| `@atriarch-systems/tracery-visualizer` | `packages/visualizer` | 0.4.1 | Apache-2.0 |
+| `@atriarch-systems/tracery-client` | `packages/client` | 0.1.6 | Apache-2.0 |
+| `@atriarch-systems/tracery-react` | `packages/react` | 0.1.6 | Apache-2.0 |
 | `atriarch-tracery-graph` (Python, `atriarch.tracery`) | `clients/python` | 0.1.0 | Apache-2.0 |
-| `@atriarch-systems/tracery-hub` | `apps/hub` | 0.1.1 | Apache-2.0 |
-| `@atriarch-systems/tracery-hub-web` (hosted UI, not published) | `apps/hub/web` | 0.1.1 | Apache-2.0 |
+| `@atriarch-systems/tracery-hub` | `apps/hub` | 0.1.6 | Apache-2.0 |
+| `@atriarch-systems/tracery-hub-web` (hosted UI, not published) | `apps/hub/web` | 0.1.6 | Apache-2.0 |
 | `tracery-graph` (Claude Code plugin) | `plugins/claude-code` | 0.1.0 | Apache-2.0 |
 
 `core` holds the contract, validation, journal and reducers, with no DOM or React. `visualizer` is the canvas graph component. `react` is `ActivityExplorer` and its hooks. `client` is the TypeScript emitter and hub client. `hub` is the server and its hosted UI.

@@ -279,7 +279,7 @@ jobs:
             echo 'Missing NPMJS_TOKEN: a self-hosted runner cannot use Trusted Publishing'; exit 1
           fi
       - name: Publish tested npm tarballs in dependency order
-        run: node scripts/release-npm.mjs artifacts/npm ${{ inputs.npm_provenance && '' || '--no-provenance' }}
+        run: node scripts/release-npm.mjs artifacts/npm ${{ !inputs.npm_provenance && '--no-provenance' || '' }}
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPMJS_TOKEN }}
 

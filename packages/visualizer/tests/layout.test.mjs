@@ -90,3 +90,26 @@ test('data edges between siblings order them left to right without changing thei
   for (const a of positions.values()) for (const b of positions.values()) if (a !== b)
     assert.ok(Math.abs(a.x-b.x) >= (a.width+b.width)/2 || Math.abs(a.y-b.y) >= (a.height+b.height)/2);
 });
+
+test('pipeline joins clear the right edge of every input, including wider cards', () => {
+  const nodes = ['run', 'wide', 'narrow', 'join'].map(id => ({id, label:id}));
+  const edges = ['wide','narrow','join'].map(target => ({source:'run',target}));
+  for (const source of ['wide','narrow']) edges.push({source,target:'join',kind:'data'});
+  const previous = new Map([
+    ['wide', {x:300,y:100,width:500,height:62}],
+    ['narrow', {x:400,y:0,width:100,height:62}],
+  ]);
+  const {positions} = placeBranches(nodes, edges, previous);
+  const join = positions.get('join');
+  assert.ok(join.x - join.width/2 > 550);
+  assert.equal(join.y, 100);
+});
+
+test('a sibling data cycle does not detach a child listed before its parent', () => {
+  const nodes = ['child', 'a', 'b', 'root'].map(id => ({id, label:id}));
+  const {positions} = placeBranches(nodes, [
+    {source:'root',target:'a'}, {source:'root',target:'b'}, {source:'a',target:'child'},
+    {source:'a',target:'b',kind:'data'}, {source:'b',target:'a',kind:'data'},
+  ]);
+  assert.ok(positions.get('child').x > positions.get('a').x);
+});

@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## v0.1.6
+
+Core, client, React and hub 0.1.6, visualizer 0.4.1. The event contract is unchanged.
+
+- Guided layout places a pipeline join beyond the widest input edge and keeps children
+  beside their parents when sibling data edges form a cycle.
+- Updated the hub dependency tree, including Fastify, @fastify/static and ws. Existing
+  npm installations should refresh their lockfiles to pick up transitive fixes.
+- The release workflow reuses the draft created during preflight and honors the optional
+  npm provenance setting. Install examples now use the current image and package versions.
+
 ## v0.1.5
 
 The first release on npm and Docker Hub since v0.1.2. It ships everything listed under v0.1.4

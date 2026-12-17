@@ -1,6 +1,6 @@
 {
   "name": "@atriarch-systems/tracery-hub",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "license": "Apache-2.0",
   "description": "Tracery Graph standalone hub server: ingest, storage, retention, live feed and hosted UI.",
   "type": "module",
@@ -66,11 +66,11 @@
     "prepack": "npm run build && node scripts/ensure-ui.mjs"
   },
   "dependencies": {
-    "@atriarch-systems/tracery-core": "^0.1.5",
+    "@atriarch-systems/tracery-core": "^0.1.6",
     "@fastify/cors": "^10.1.0",
-    "@fastify/static": "^10.1.4",
+    "@fastify/static": "^10.1.12",
     "@fastify/websocket": "^11",
-    "fastify": "^5",
+    "fastify": "^5.12.10",
     "pg": "^8"
   },
   "devDependencies": {
@@ -79,6 +79,6 @@
     "@types/pg": "^8",
     "@types/ws": "^8",
     "typescript": "^5.6.0",
-    "ws": "^8"
+    "ws": "^8.23.3"
   }
 }

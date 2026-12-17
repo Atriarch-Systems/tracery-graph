@@ -53,7 +53,7 @@ export function placeBranches<N>(nodes: readonly ActivityNode<N>[], edges: reado
     let upstream: Placement | undefined;
     for (const id of siblingSources(node)) {
       const p = positions.get(id);
-      if (p && (!upstream || p.x > upstream.x)) upstream = p;
+      if (p && (!upstream || p.x + p.width / 2 > upstream.x + upstream.width / 2)) upstream = p;
     }
     if (upstream) {
       x = Math.max(x, upstream.x + upstream.width / 2 + size.width / 2 + 76);
@@ -72,15 +72,20 @@ export function placeBranches<N>(nodes: readonly ActivityNode<N>[], edges: reado
   // Topological admission where possible; missing parents and cycles remain renderable.
   while (pending.length) {
     let progress = false;
+    let blockedByData = -1;
     for (let i = 0; i < pending.length;) {
       const node = pending[i], parent = parentOf(node);
       const ready = node.position?.anchored || !parent || !byId.has(parent) || positions.has(parent);
       // Wait for the siblings it reads from too; a data cycle falls through to the forced insert below.
       if (ready && siblingSources(node).every(id => positions.has(id))) {
         insert(node); pending.splice(i,1); progress = true;
-      } else i++;
+      } else {
+        if (ready && blockedByData < 0) blockedByData = i;
+        i++;
+      }
     }
-    if (!progress) insert(pending.shift()!);
+    // Break a data cycle before ignoring an unplaced call/spawn parent.
+    if (!progress) insert(pending.splice(Math.max(0, blockedByData), 1)[0]!);
   }
   return { positions, nodes: nodes.map(node => ({...node, position: {
     x: positions.get(node.id)!.x, y: positions.get(node.id)!.y, anchored: node.position?.anchored,
