@@ -6,10 +6,13 @@
 
 Core, client, React and hub 0.1.6, visualizer 0.4.1. The event contract is unchanged.
 
+- Each npm README now includes a standalone quick start. Examples cover graph rendering,
+  linked flows, local connections and the built-in sample trace.
 - Guided layout places a pipeline join beyond the widest input edge and keeps children
   beside their parents when sibling data edges form a cycle.
 - Updated the hub dependency tree, including Fastify, @fastify/static and ws. Existing
   npm installations should refresh their lockfiles to pick up transitive fixes.
+- Container builds try Alpine's source mirror first and verify downloads against the pinned recipes.
 - The release workflow reuses the draft created during preflight and honors the optional
   npm provenance setting. Install examples now use the current image and package versions.
 

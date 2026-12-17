@@ -92,9 +92,9 @@ values / release history.
 ```yaml
 apiKeys:
   keys:
-    - id: saga
+    - id: app
       key: CHANGE_ME
-      workspace: saga
+      workspace: demo
       roles: ["ingest", "read"]
     - id: operator
       key: CHANGE_ME

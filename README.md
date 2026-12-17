@@ -45,6 +45,7 @@ The graph is `Workspace → Trace → Flow → Node → Op`.
 **From package registries** (npm and npx need Node.js >=22.13, which provides `node:sqlite`):
 
 ```sh
+npm install @atriarch-systems/tracery-visualizer                            # draw your own nodes and edges
 npm install @atriarch-systems/tracery-client                                # emitter SDK + hub read client
 npm install @atriarch-systems/tracery-core @atriarch-systems/tracery-react   # embed the explorer
 npx @atriarch-systems/tracery-hub                                          # run the hub

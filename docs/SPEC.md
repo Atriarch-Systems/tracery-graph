@@ -26,22 +26,21 @@ Three ways to use it:
 
 ```
 packages/core          @atriarch-systems/tracery-core        contract, validation, journal, reducers, trace assembly (no DOM, no React)
-packages/visualizer    @atriarch-systems/tracery-visualizer  the canvas component (moved from agentkit, Apache-2.0)
+packages/visualizer    @atriarch-systems/tracery-visualizer  the canvas component
 packages/react         @atriarch-systems/tracery-react       ActivityExplorer composite + hooks (live feed, hub client)
 packages/client        @atriarch-systems/tracery-client      TS emitter SDK (batching HTTP transport) + hub read client
 clients/python         atriarch-tracery-graph               Python emitter SDK, stdlib only, namespace package atriarch.tracery
 apps/hub               @atriarch-systems/tracery-hub         standalone server + hosted UI (apps/hub/web) + Dockerfile + k8s
-docs/                  SPEC.md (this), PLAN.md (workstreams), CLOUD.md
+docs/                  SPEC.md (this), guides, CLOUD.md
 ```
 
 Tracery Cloud (accounts, SSO, audit log, RBAC, managed retention/backups --
-see [`docs/CLOUD.md`](CLOUD.md)) plugs into `apps/hub` via the `HubExtensions`
-seam (§7) from a private `tracery-cloud` repository; nothing in the layout
-above is a paid feature.
+see [`docs/CLOUD.md`](CLOUD.md)) is a separate product that plugs into
+`apps/hub` via the `HubExtensions` seam (§7); nothing in the layout above is a
+paid feature.
 
 npm workspaces, Node >= 22.13 (for `node:sqlite`), TypeScript 5, ESM only,
-`node --test` for tests. Python 3.11, stdlib only, pytest for tests. CI runs on
-self-hosted runners only.
+`node --test` for tests. Python 3.11, stdlib only, pytest for tests.
 
 ## 1. Contract
 
@@ -96,24 +95,6 @@ id), `ops`, `nodes`, `edges`.
 `link.parentFlow` if that flow is known, else `link.parentFlow` (the parent may
 arrive later), else the flow's own id. A flow with no link is a trace root.
 Cycles in links are broken by treating the first flow seen as the root.
-
-### Mapping from Virali's pipeline journal (schema_version 1)
-
-| Virali | Activity |
-| --- | --- |
-| `invocation_id` | `flow` |
-| `operation_id` | `op` |
-| `component_id` | `node` |
-| `parent_operation_id`, `parent_component_id` | `parentOp`, `parentNode` |
-| `event` | `type` |
-| `kind`, `name`, `relation`, `root`, `status`, `duration_ms` | same, camel-cased |
-| `metadata` | `context` |
-| `metadata.source_component_id` | `dataFrom` |
-| `timestamp` (seconds) | `ts` (milliseconds) |
-| `event_id` | `id` |
-| `sequence` | `seq` |
-
-The Virali adapter is a follow-up in the Virali repo, not part of this repo.
 
 ## 2. Core reducers (`@atriarch-systems/tracery-core`)
 
@@ -191,22 +172,25 @@ Projection rules:
 A build check keeps them identical to the visualizer data contract. Import React
 graph props and capture handles from `@atriarch-systems/tracery-visualizer`.
 
-## 3. Visualizer (`@atriarch-systems/tracery-visualizer`) additions
+## 3. Visualizer (`@atriarch-systems/tracery-visualizer`)
 
-Keep the existing contract (`VISUALIZER_CONTRACT_VERSION` becomes 2). Add:
+The presentation contract is versioned by `VISUALIZER_CONTRACT_VERSION`
+(currently 3), independently of the wire contract. Beyond nodes, edges and
+layout, it supports:
 
 - `ActivityNode.group?: string` and `ActivityGraphProps.groups?: readonly { id; label; accent?; dimmed?: boolean }[]`.
-  Grouped nodes get a rounded convex hull drawn beneath them with the label at the
+  Grouped nodes get a rounded hull drawn beneath them with the label at the
   top-left. Dimmed groups render at 45% alpha. Groups are presentation only.
 - `ActivityEdge.kind?: 'call' | 'data' | 'spawn'`. `data` draws dashed; `spawn`
-  draws a thicker double-headed accent and is excluded from force link strength.
+  draws thicker in the edge's accent color with a single arrowhead and a small
+  hollow circle at the source end. Both `data` and `spawn` are excluded from
+  force link strength.
 - `ActivityGraphProps.onNodeActivate?: (node) => void` fired on double-click / Enter
   (used to jump into a child flow from a trace view).
 - `placeBranches` accepts `edges` with `kind` and ignores `data` edges when
-  choosing a parent. `data` edges between siblings (same placement parent) put the
-  target in a column to the right of its sources.
-- Tests for each; SSR test still passes; `npm pack` produces a tarball that Virali
-  can drop into `vendor/` unchanged in shape.
+  choosing a parent. A new card sits to the right of the outermost edge of its sibling inputs.
+- Importing the package during server-side rendering is safe; the renderer
+  loads only in a browser.
 
 ## 4. React explorer (`@atriarch-systems/tracery-react`)
 
@@ -239,7 +223,7 @@ journal), `useProjection(source, scope, options)`.
 
 ```ts
 const tracer = new ActivityTracer({ transport: httpTransport({ baseUrl, apiKey, workspace }),
-  actor: { id: 'agent:saga', kind: 'agent' }, flushIntervalMs: 250, maxBatch: 500 });
+  actor: { id: 'agent:main', kind: 'agent' }, flushIntervalMs: 250, maxBatch: 500 });
 const flow = tracer.startFlow({ label: 'Triage CVE-2026-1234', link?: { parentFlow, parentOp, parentNode } });
 const op = flow.start({ node: 'llm:main', name: 'llm.provider', kind: 'llm', parent?: parentOp, context: {...} });
 op.update({ context: { tokens: 120 } }); op.annotate({ context: { note: 'retry' } });
@@ -252,7 +236,7 @@ Transports: `httpTransport` (batches, retries with backoff, never throws into
 the caller, drops with a counter when the queue exceeds `maxQueue`),
 `memoryTransport` (tests), `journalTransport(journal)` (in-process, feeds
 `@atriarch-systems/tracery-core` directly for the library-only path). Ids are ULIDs
-generated locally (no dependency; implement the 26-char Crockford ULID).
+generated locally: 26-character Crockford ULIDs, no dependency.
 
 `HubClient` (read side): `listFlows`, `getFlow`, `getTrace`, `events(flow, after)`,
 `live(filter, onFrame)` returning a disposer; Node and browser (`WebSocket` global).
@@ -299,7 +283,7 @@ Two modes, resolved once at boot into `authMode: 'none' | 'keys'`:
 
 - **`'keys'`** (`TRACERY_API_KEYS` or `TRACERY_API_KEYS_FILE` set, any host):
   the original API-key behavior. `TRACERY_API_KEYS` is a JSON array:
-  `[{ "id": "saga", "key": "...", "workspace": "default", "roles": ["ingest","read"] }]`;
+  `[{ "id": "app", "key": "...", "workspace": "default", "roles": ["ingest","read"] }]`;
   or `TRACERY_API_KEYS_FILE` path. A key with `workspace: "*"` and role
   `admin` is the operator key. Keys are compared in constant time.
   `Authorization: Bearer <key>` or `x-api-key`. The workspace of a request is
@@ -326,13 +310,20 @@ mode a hub is running in with one unauthenticated call.
 
 `EventStore` interface in `apps/hub/src/store/types.ts`:
 `append`, `flowEvents`, `traceEvents`, `listFlows`, `flowSummary`, `deleteFlow`,
-`subscribe`, `sweep`, `stats`, `close`. Two implementations: `MemoryStore`
-(default, bounded) and `SqliteStore` (`node:sqlite`, WAL, file path from
-`TRACERY_SQLITE_PATH`, default `/data/tracery.db` in the container). Flow
-summaries are materialised on append (a `flows` table) so listing is O(limit).
-The trace id of a flow is resolved on append and stored; when a parent arrives
-after a child, the child's stored trace is corrected. Postgres is a documented
-follow-up behind the same interface.
+`subscribe`, `sweep`, `stats`, `close`. `TRACERY_STORE` selects one of three
+implementations:
+
+- `memory` (default): `MemoryStore`, bounded, lost on restart.
+- `sqlite`: `SqliteStore` (`node:sqlite`, WAL), file path from
+  `TRACERY_SQLITE_PATH`, default `/data/tracery.db` in the container. One hub
+  replica per database file.
+- `postgres`: `PostgresStore`, connection string from `TRACERY_POSTGRES_URL`
+  (required; the hub fails at boot without it). The only store that supports
+  more than one hub replica.
+
+The durable stores materialise flow summaries on append (a `flows` table) so
+listing is O(limit). The trace id of a flow is resolved on append and stored;
+when a parent arrives after a child, the child's stored trace is corrected.
 
 ### Retention
 
@@ -352,9 +343,15 @@ store; if the cursor is older than what the store holds, a `snapshot` with
 ### Hosted UI (`apps/hub/web`)
 
 Vite + React 19 + `@atriarch-systems/tracery-react`. Built to `apps/hub/web/dist` and
-served by the hub as static files. First load asks for a read key (kept in
-`sessionStorage`), then shows the workspace's flows. Deep links:
-`/ui/flows/:id`, `/ui/traces/:id`.
+served by the hub as static files. On first load the UI calls `GET /v1/info`:
+
+- **Local mode** (`auth: 'none'`): it connects straight away to the single
+  `default` workspace. No key is asked for.
+- **Keys mode**: it uses a signed-in session if an extensions module provides
+  one (§7); otherwise it asks for a read key, kept in `sessionStorage`. It
+  then shows the key's workspace.
+
+Deep links: `/ui/flows/:id`, `/ui/traces/:id`.
 
 ### Packaging
 
@@ -401,18 +398,16 @@ reports `edition: "community"`, and there is no `/v1/license` route at all.
 
 **Tracery Cloud** is Atriarch Systems' managed service built on this seam --
 accounts, seats, SSO (OIDC), an audit log, RBAC scopes, managed retention and
-backups, and support. Its implementation (a `HubExtensions` module, a
-license-key format, and the future managed-service layer -- billing, quotas,
-metering, a status page) lives in a private repository (`tracery-cloud`), not
-here; see [`docs/CLOUD.md`](CLOUD.md) for what it offers and how self-hosted
-enterprise is available on request. `HubExtensions` itself is generic and
+backups, and support. It is a separate product and is not part of this
+repository; see [`docs/CLOUD.md`](CLOUD.md) for what it offers and how
+self-hosted enterprise is available on request. `HubExtensions` itself is generic and
 Apache-2.0 -- anyone can write a different module against the same seam.
 
 ## 8. Testing and acceptance
 
 Every package has `npm test` using `node --test` against `dist/` (build first,
 same convention as the visualizer). Python uses pytest. Acceptance for the whole
-repo, executed by the integration workstream:
+repository:
 
 1. `npm ci && npm run build && npm test` green at the root on Node 22.
 2. `python -m pytest clients/python` green on 3.11 (3.13 acceptable locally).
@@ -429,11 +424,3 @@ repo, executed by the integration workstream:
    groups, clicking a node shows its context in the inspector, double-clicking a
    child group switches scope.
 6. Reduced motion, SSR import, and the visualizer's existing tests still pass.
-
-## 9. Decisions owed to Dan
-
-- Product name and npm org. Working name "Tracery Graph", scope `@atriarch-systems/tracery-*`, hub image `atriarchsystems/tracery-hub`.
-- Commercial/license terms for Tracery Cloud and self-hosted enterprise -- now entirely
-  the private `tracery-cloud` repository's concern, not this one's.
-- Whether to publish to npmjs.com or only the internal Nexus.
-- Whether Virali's dashboard switches to the hub or keeps its embedded journal.

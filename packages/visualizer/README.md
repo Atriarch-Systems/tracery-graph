@@ -1,14 +1,30 @@
 # @atriarch-systems/tracery-visualizer
 
-A React 18/19 component for live activity graphs. One generic node card, configured by the consumer. There are no agent names, node-kind registries, network connections, or invocation reducers in the library.
+Draw interactive activity graphs in React. Pass in nodes and directed edges,
+then update their status and counts as work progresses. The component handles
+layout, animation, selection, dragging and zooming in a canvas.
 
-This is an independent npm package inside Agent Kit. It is not part of the Python wheel and does not add JavaScript dependencies to Python consumers.
+You can use it with any data source. For a flow picker, live hub updates and
+an operation inspector, see [Tracery React](https://www.npmjs.com/package/@atriarch-systems/tracery-react).
+
+## Install
+
+```sh
+npm install @atriarch-systems/tracery-visualizer
+```
+
+`react` and `react-dom` (18 or 19) are peer dependencies.
+
+## Draw a two-node graph
+
+Use this component in a React 18 or 19 app with TypeScript. The canvas fills
+its container, so give the container a height. Click a card to inspect its data.
 
 ```tsx
 import { ActivityGraph, type ActivityNode, type ActivityEdge,
   type NodePresentation } from '@atriarch-systems/tracery-visualizer';
 
-// This catalog belongs to the application, not Agent Kit.
+// Your application defines how each kind of node looks.
 const catalog = {
   input: { badge: 'SOURCE', icon: '↔' },
   worker: { badge: 'WORKER', icon: '✳', width: 152, height: 74, accent: '#adf17b' },
@@ -26,15 +42,22 @@ const edges: ActivityEdge[] = [
     label: 'invoke', count: 3, activity: { highlighted: true } },
 ];
 
-<div style={{ height: 600 }}>
-  <ActivityGraph nodes={nodes} edges={edges}
-    onNodeSelect={node => console.log(node?.data)} />
-</div>
+export default function ExampleGraph() {
+  return (
+    <div style={{ height: 600 }}>
+      <ActivityGraph nodes={nodes} edges={edges}
+        onNodeSelect={node => console.log(node?.data)} />
+    </div>
+  );
+}
 ```
 
-## Ownership
+## Update a graph
 
-The consumer owns its node catalog, stable IDs, domain events, aggregation/counts, request selection, retained history, error meanings and inspector content. It supplies readonly node and edge arrays. The visualizer owns canvas drawing, force layout, anchoring, selection feedback, animation and camera controls. Force-engine positions and mutated edge endpoints stay inside private wrappers; consumer objects are never mutated.
+Keep node and edge IDs stable across renders. Pass new arrays when labels,
+counts or activity change. Attach application data to a node's `data` field
+to retrieve it in `onNodeSelect`. The component keeps layout coordinates
+separate from the objects you provide.
 
 `ActivityNode<Data>`, `ActivityEdge<Data>`, `ActivityGroup`, `NodePresentation`, `Activity`, `ActivityGraphProps` and `ActivityGraphHandle` are exported. `./types` is a renderer-free import. `VISUALIZER_CONTRACT_VERSION` is 3; it versions the presentation contract, not any WebSocket protocol. The data parameter lets each application retain strongly typed inspector data.
 
@@ -46,20 +69,7 @@ Give the host a nonzero height. Supply `apiRef` for `fitView()`, `view` for init
 
 The renderer is loaded only in a browser, so importing the package during SSR is safe. Fonts use system-ui and no global stylesheet is installed. Consumers can freely wrap the component with their own toolbar, inspector and overlays.
 
-## Development and consumption
-
-```sh
-npm install
-npm run build
-npm test
-npm pack
-```
-
-Install the resulting tarball into a consumer with `npm install ./vendor/atriarch-tracery-visualizer-0.3.0.tgz`. The package includes compiled ESM and TypeScript declarations. Local consumers can use this artifact without sibling-repository source imports; registry publishing is a separate action. Virali's prototype is the first consumer; Saga can provide its own catalog and adapter using the same exported contract.
-
-Tests cover frozen consumer input, stable layout across updates, engine array isolation, anchors, edge-first streams, separate directed relationships, removed nodes, duplicate IDs, lifecycle transitions, group hulls (small-group bounding rect vs. convex hull, dimmed alpha, empty groups), group hull hit-testing (`hitTestGroup` against the same padded-rect/convex-hull geometry `drawGroupHull` draws, including the concave-gap and boundary cases, and a regression test pinning both to the one shared `groupHullShape` function), dashed `data` edges vs. thicker `spawn` edges, `placeBranches` ignoring `data` edges as a parent, the pure double-click/activate window helper, and the `GraphTheme` contract (every semantic color slot, no-theme-vs-`DEFAULT_GRAPH_THEME` equivalence, and a node/group's own `accent` still beating the theme's fallback). Draggable-group interaction (capture-phase interception, live drag, click-vs-drag threshold, the individual-drag/group-drag coexistence) is covered end-to-end by `apps/hub/web`'s Playwright suite, since it needs a live pointer/DOM, not this package's Node-based tests.
-
-## Performance notes (0.3.2)
+## Performance notes
 
 - The hit (pointer) canvas is refreshed straight after a drop, a settle and a
   pan or zoom, so a card dropped somewhere can be grabbed there at once
@@ -124,7 +134,7 @@ Use the result with `layoutMode="guided"`. Established cards retain their
 positions, including manually arranged cards; links do not exert force. The
 normal force layout remains the default. Reset the position map and change
 `layoutKey` when switching layout modes. The consumer decides whether to pan
-or fit a growing graph. The normal force layout remains available for applications that prefer free movement.
+or fit a growing graph.
 
 `placeBranches` picks a node's placement parent from `node.layout?.parentId`, else the first
 edge whose `target` is that node. Edges with `kind: 'data'` are skipped when looking for a
@@ -200,12 +210,27 @@ spawned subgraphs don't get yanked back toward their spawner.
 presses Enter while that node is selected. A trace explorer can use it to jump into a spawned
 child flow's group.
 
+## Development
+
+To build and test from a checkout of the
+[Tracery Graph repository](https://github.com/Atriarch-Systems/tracery-graph):
+
+```sh
+npm ci
+npm run build -w @atriarch-systems/tracery-visualizer
+npm test -w @atriarch-systems/tracery-visualizer
+```
+
+`npm pack -w @atriarch-systems/tracery-visualizer` writes a local tarball
+(named after the package and its current version) that you can install into
+another project with `npm install ./<tarball>`. The package's Node tests cover
+layout, drawing helpers and the theme contract; pointer interactions such as
+group dragging are covered by the hub UI's Playwright suite.
+
 ## License
 
-This activity visualizer package is licensed under the
-[Apache License, Version 2.0](./LICENSE). Copyright 2026 Atriarch Systems.
-This grant applies to this package's own code and documentation; other Agent
-Kit packages have their own terms.
+This package is licensed under the
+[Apache License, Version 2.0](https://github.com/Atriarch-Systems/tracery-graph/blob/main/LICENSE). Copyright 2026 Atriarch Systems.
 
 Apache-2.0 permits use, modification, redistribution, and commercial use,
 provided the `LICENSE` and `NOTICE` files are retained in copies or

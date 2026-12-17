@@ -12,7 +12,7 @@ the wire contract; a change there is a versioned contract change with a golden t
 | Path | Package | What |
 | --- | --- | --- |
 | `packages/core` | `@atriarch-systems/tracery-core` | contract, validation, journal, flows, traces, projection. No DOM, no React. |
-| `packages/visualizer` | `@atriarch-systems/tracery-visualizer` | canvas component (moved here from atriarch-agentkit). |
+| `packages/visualizer` | `@atriarch-systems/tracery-visualizer` | canvas component. |
 | `packages/react` | `@atriarch-systems/tracery-react` | `ActivityExplorer` composite + live-source hooks. |
 | `packages/client` | `@atriarch-systems/tracery-client` | TS emitter SDK + hub read client. |
 | `clients/python` | `atriarch-tracery-graph` | Python emitter SDK, stdlib only, `atriarch.tracery`. |

@@ -2,7 +2,7 @@
   "name": "@atriarch-systems/tracery-core",
   "version": "0.1.6",
   "license": "Apache-2.0",
-  "description": "Tracery Graph wire contract, validation, journal, flow reducers, trace assembly and visualizer projection. No DOM, no React.",
+  "description": "Tracery Graph event validation, activity history, flow and trace assembly, and graph projection for Node.js and browsers.",
   "type": "module",
   "engines": {
     "node": ">=22.13"

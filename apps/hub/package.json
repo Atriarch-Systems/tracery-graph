@@ -2,7 +2,7 @@
   "name": "@atriarch-systems/tracery-hub",
   "version": "0.1.6",
   "license": "Apache-2.0",
-  "description": "Tracery Graph standalone hub server: ingest, storage, retention, live feed and hosted UI.",
+  "description": "Self-hosted Tracery Graph server for event ingestion, storage, live updates, and a browser-based activity explorer.",
   "type": "module",
   "engines": {
     "node": ">=22.13"

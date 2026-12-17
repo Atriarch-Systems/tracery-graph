@@ -88,8 +88,8 @@ cp apps/hub/keys.example.json apps/hub/keys.json
 
 ```json
 [
-  { "id": "saga", "key": "s3cr3t-ingest-key", "workspace": "saga", "roles": ["ingest", "read"] },
-  { "id": "explorer", "key": "s3cr3t-read-key", "workspace": "saga", "roles": ["read"] },
+  { "id": "app", "key": "s3cr3t-ingest-key", "workspace": "demo", "roles": ["ingest", "read"] },
+  { "id": "explorer", "key": "s3cr3t-read-key", "workspace": "demo", "roles": ["read"] },
   { "id": "operator", "key": "s3cr3t-operator-key", "workspace": "*", "roles": ["ingest", "read", "admin"] }
 ]
 ```
@@ -134,47 +134,42 @@ open http://127.0.0.1:8971/ui/               # hosted explorer -- opens straight
 npm install @atriarch-systems/tracery-client
 ```
 
-```ts
+Save this as `trace.mjs`. Start a local hub with
+`npx @atriarch-systems/tracery-hub`, then run `node trace.mjs` in a second terminal.
+
+```js
 import { ActivityTracer, httpTransport } from '@atriarch-systems/tracery-client';
 
 const tracer = new ActivityTracer({
-  // apiKey is optional against a local-mode hub (§1 above); pass one with
-  // the `ingest` role against a hub configured with TRACERY_API_KEYS.
-  transport: httpTransport({ baseUrl: 'http://127.0.0.1:8971', apiKey: process.env.TRACERY_API_KEY }),
-  actor: { id: 'agent:saga', kind: 'agent' },
+  transport: httpTransport({
+    baseUrl: 'http://127.0.0.1:8971',
+    apiKey: process.env.TRACERY_API_KEY,
+  }),
+  actor: { id: 'agent:main', kind: 'agent' },
 });
 
-const flow = tracer.startFlow({ label: 'Triage CVE-2026-1234' });
-const op = flow.start({ node: 'llm:main', name: 'llm.provider', kind: 'llm' });
-op.update({ context: { tokens: 120 } });
-op.end({ status: 'success', context: { model: 'qwen3.6:35b-a3b' } });
-
-// Hand a subagent the link it needs to attach its own flow to this one.
-const link = flow.spawnLink(op);
-await spawnSubagent(link); // however you launch the subagent process/task
-
+const flow = tracer.startFlow({ label: 'Prepare a report' });
+const task = flow.start({ node: 'planner', name: 'Find sources' });
+const child = tracer.startFlow({
+  label: 'Search the catalog',
+  actor: { id: 'agent:research', kind: 'subagent' },
+  link: flow.spawnLink(task),
+});
+const search = child.start({ node: 'catalog', name: 'Search', kind: 'tool' });
+search.end({ context: { matches: 3 } });
+child.end();
+task.end();
 flow.end();
-await tracer.flush();
 await tracer.close();
 ```
 
-The subagent process constructs its own tracer and starts its flow with the
-link it was handed (env var, IPC message, CLI argument — whatever fits):
+Open [the explorer](http://127.0.0.1:8971/ui/), select **Prepare a report**
+and switch to the whole trace. The planner and research agent are connected
+by a spawn edge. For a worker in a different process, pass the result of
+`flow.spawnLink(task)` to that worker and use it as the child flow's `link`.
 
-```ts
-const subTracer = new ActivityTracer({
-  transport: httpTransport({ baseUrl: 'http://127.0.0.1:8971', apiKey: process.env.TRACERY_API_KEY }),
-  actor: { id: 'agent:saga/subagent:research-7', kind: 'subagent' },
-});
-const subFlow = subTracer.startFlow({ label: 'Research CVE-2026-1234', link });
-subFlow.start({ node: 'tool:search', name: 'tool.call', kind: 'tool' }).end();
-subFlow.end();
-await subTracer.close();
-```
-
-The hub resolves the two flows into one trace, with a `spawn` edge from the
-parent's `llm:main` op to the subagent's root node. Full API:
-[`packages/client/README.md`](../packages/client/README.md).
+Local mode needs no key. For a hub with authentication, set
+`TRACERY_API_KEY` to a key with the `ingest` role.
 
 ### Python
 
@@ -190,20 +185,22 @@ import os
 from atriarch.tracery import ActivityTracer, HttpTransport
 
 tracer = ActivityTracer(
-    # api_key is optional against a local-mode hub (§1 above).
-    transport=HttpTransport(base_url="http://127.0.0.1:8971", api_key=os.environ.get("TRACERY_API_KEY")),
-    actor={"id": "agent:saga", "kind": "agent"},
+    transport=HttpTransport(
+        base_url="http://127.0.0.1:8971",
+        api_key=os.environ.get("TRACERY_API_KEY"),
+    ),
+    actor={"id": "agent:main", "kind": "agent"},
 )
-
-flow = tracer.start_flow(label="Triage CVE-2026-1234")
-with flow.op(node="llm:main", name="llm.provider", kind="llm") as op:
-    op.update(context={"tokens": 120})
-    # op.end() runs automatically on exit: 'success', or 'error' with the
-    # exception's class name if the block raised.
-
-link = flow.spawn_link(op)
-spawn_subagent(link)
-
+flow = tracer.start_flow(label="Prepare a report")
+with flow.op(node="planner", name="Find sources") as task:
+    child = tracer.start_flow(
+        label="Search the catalog",
+        actor={"id": "agent:research", "kind": "subagent"},
+        link=flow.spawn_link(task),
+    )
+    with child.op(node="catalog", name="Search", kind="tool") as search:
+        search.update(context={"matches": 3})
+    child.end()
 flow.end()
 tracer.close()
 ```
@@ -215,8 +212,11 @@ parent — no explicit `parent=` plumbing needed. Full API:
 
 ## 3. Embed the explorer
 
-Point `@atriarch-systems/tracery-react`'s `ActivityExplorer` at the hub you started
-in step 1 — no server code of your own:
+For a React app running at `http://localhost:5173`, start the hub with
+`TRACERY_ALLOWED_ORIGINS=http://localhost:5173`. Substitute the exact origin
+of your app, including the port. A local hub uses the `default` workspace.
+For a hub with authentication, pass a read key as `apiKey` and set `workspace`
+to the workspace for that key.
 
 ```sh
 npm install @atriarch-systems/tracery-react
@@ -228,10 +228,7 @@ import { ActivityExplorer, useHubSource } from '@atriarch-systems/tracery-react'
 function ActivityPage() {
   const source = useHubSource({
     baseUrl: 'http://127.0.0.1:8971',
-    // Omit apiKey entirely against a local-mode hub (§1 above); otherwise a
-    // read-role key for your workspace.
-    apiKey: 'a read-role key for your workspace',
-    workspace: 'saga', // or the workspace your key is bound to
+    workspace: 'default',
   });
 
   return (

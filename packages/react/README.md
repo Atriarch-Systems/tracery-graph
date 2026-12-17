@@ -1,25 +1,35 @@
 # @atriarch-systems/tracery-react
 
-`ActivityExplorer`: a composite React explorer (connection status, flow
-picker, guided activity graph, inspector, group legend) plus the hooks that
-feed it. Built on `@atriarch-systems/tracery-core` (reducers, projection) and
-`@atriarch-systems/tracery-visualizer` (the canvas). See
-[`../../docs/SPEC.md`](../../docs/SPEC.md) §4 for the full contract; this
-README is a usage guide.
+Embed the [Tracery Graph](https://github.com/Atriarch-Systems/tracery-graph)
+explorer in a React app. Use the flow picker to follow live work, switch
+to the full trace to see related flows, and select a node to inspect its operations.
 
-```
+## Install
+
+```sh
 npm install @atriarch-systems/tracery-react
 ```
 
-## Embedding: point it at a hub
+`react` and `react-dom` (18 or 19) are peer dependencies.
+
+## Connect to a local hub
+
+For a React app running at `http://localhost:5173`, start the hub with
+`TRACERY_ALLOWED_ORIGINS=http://localhost:5173`. Substitute the exact origin
+of your app, including the port. A local hub uses the `default` workspace.
+For a hub with authentication, pass a read key as `apiKey` and set `workspace`
+to the workspace for that key.
+
+```sh
+TRACERY_ALLOWED_ORIGINS=http://localhost:5173 npx @atriarch-systems/tracery-hub
+```
 
 ```tsx
 import { ActivityExplorer, useHubSource } from '@atriarch-systems/tracery-react';
 
-function MyPage() {
+export default function MyPage() {
   const source = useHubSource({
-    baseUrl: 'https://tracery.example.com',
-    apiKey: 'read-key-for-my-workspace',
+    baseUrl: 'http://127.0.0.1:8971',
     workspace: 'default',
   });
 
@@ -41,16 +51,22 @@ close/error events -- it falls back to polling `GET
 no `after` parameter). Pass `flow` or `trace` to scope the whole source to
 one flow or trace instead of the workspace.
 
-## Embedding: point it at your own in-process journal
+## Read from an in-process journal
+
+Install `@atriarch-systems/tracery-core` to create a journal in your app.
 
 ```tsx
 import { useMemo } from 'react';
+import { sampleTraceEvents } from '@atriarch-systems/tracery-core/fixtures';
 import { Journal } from '@atriarch-systems/tracery-core';
 import { ActivityExplorer, useJournalSource } from '@atriarch-systems/tracery-react';
 
-function MyPage() {
-  const journal = useMemo(() => new Journal({ maxEvents: 20_000 }), []);
-  // ... elsewhere: journal.append(events) as your app produces them ...
+export default function MyPage() {
+  const journal = useMemo(() => {
+    const log = new Journal({ maxEvents: 20_000 });
+    log.append(sampleTraceEvents);
+    return log;
+  }, []);
   const source = useJournalSource(journal);
 
   return (
@@ -98,9 +114,9 @@ New in 0.1.2:
   render recomputes every card's text every render. The footer is drawn only
   on cards at least 74 px tall, so set `height` in `catalog` (`NodePresentation`).
 - `showNodeList={false}` drops the accessible node list under the graph;
-  `nodeListCollapsible` adds a header that collapses it (`data-testid="node-list-toggle"`).
+  `nodeListCollapsible` adds a header that collapses it.
   A collapsed list renders no rows, which also saves work on large graphs.
-- A **Fit** button (`data-testid="fit-view"`) in the graph toolbar frames the whole
+- A **Fit** button in the graph toolbar frames the whole
   graph. Fit padding now covers half a card, so edge cards are no longer cut off.
 - Theme variables, each also a `theme` field: `--tracery-border` (`border`, every
   panel and divider line, including the inspector and the node list's new top edge),
@@ -110,16 +126,14 @@ New in 0.1.2:
 - Dragging a node and live updates are much cheaper (see the visualizer README).
 
 - **Connection status** is a dot + label (`connecting` / `live` /
-  `reconnecting` / `polling` / `offline`), `data-testid="connection-status"`.
+  `reconnecting` / `polling` / `offline`).
 - **Flow picker** lists flows newest-first with active (`status: 'running'`)
-  flows pinned to the top (`orderFlows`/`latestFlows`, exported from
-  `./flow-order.js`). "Follow latest" (a checkbox, on by default) keeps the
+  flows pinned to the top (`orderFlows`/`latestFlows`, exported by this package). "Follow latest" (a checkbox, on by default) keeps the
   explorer's active flow pinned to whichever flow that ordering puts first;
   picking a flow from the list, a deep-linked `initialScope`, or activating a
   node in a different flow's group all turn it off.
-- **Scope switch**: This flow / With ancestors / Whole trace
-  (`data-testid="scope-flow"` / `scope-ancestors` / `scope-trace`), also
-  bound to keys `1`/`2`/`3` while the explorer has focus.
+- **Scope switch**: This flow / With ancestors / Whole trace, also bound to
+  keys `1`/`2`/`3` while the explorer has focus.
 - **Graph**: `ActivityGraph` in `layoutMode="guided"` via `placeBranches`, so
   spawned subgraphs grow beside their spawner and re-render with stable
   positions. Dragged node and group positions survive live updates, "Follow
@@ -127,12 +141,11 @@ New in 0.1.2:
   explorer. Ancestors and trace scopes share positions for the same actor/node;
   "This flow" keeps manual positions separate per flow. Reloading the page or
   remounting the explorer clears these positions. In trace scope, a **group legend** lists each flow
-  (`data-testid="group-legend-item"`, one per `FlowGroup`); clicking a legend
-  item jumps the active flow there.
+  (one entry per `FlowGroup`); clicking a legend item jumps the active flow there.
 - Because the graph itself is canvas-drawn, each group also gets a small
-  accessible node list (`data-testid="node-item"`) alongside it: the same
-  click-to-select / double-click-to-drill-in affordance as the canvas cards,
-  reachable by keyboard and by automated tests without canvas hit-testing.
+  accessible node list alongside it: the same click-to-select /
+  double-click-to-drill-in affordance as the canvas cards, reachable by
+  keyboard and screen readers.
 - **Activating a node** that belongs to a different flow's group -- by
   double-clicking its canvas card (`onNodeActivate`, also fires on `Enter`
   while a node is selected), double-clicking its entry in the accessible
@@ -178,7 +191,7 @@ own defaults", while `'dark'` is an explicit, stable choice worth persisting.
 
 ```ts
 useJournalSource(journal: Journal, options?: { pollIntervalMs?: number }): ActivitySource
-useHubSource(options: { baseUrl; apiKey; workspace?; flow?; trace?; maxEvents?; pollIntervalMs?; fetch?; WebSocket? }): ActivitySource
+useHubSource(options: { baseUrl; apiKey?; workspace?; flow?; trace?; maxEvents?; pollIntervalMs?; fetch?; WebSocket? }): ActivitySource
 useProjection(source: ActivitySource, scope: Scope, options?: { catalog?; now?; history? }): Projection
 ```
 
@@ -198,8 +211,8 @@ interface ActivitySource {
 ## The feed state machine
 
 `useHubSource`'s WebSocket-vs-polling decision is a pure reducer,
-`./feed.js`, kept free of any socket/timer/DOM code specifically so it is
-testable without a browser (`tests/feed.test.mjs`):
+kept free of any socket, timer or DOM code so it is testable without a
+browser:
 
 ```ts
 import { feedReducer, initialFeedState, reconnectAfter, shouldPoll } from '@atriarch-systems/tracery-react';
@@ -219,7 +232,7 @@ close/error events) and the poll `setInterval`; the reducer only ever sees
 
 ## Scope helpers
 
-`./scope.js` derives the `Scope` `project()` wants from the explorer's
+`computeScope` derives the `Scope` `project()` wants from the explorer's
 (mode, active flow) state, and decides what activating a node should do --
 both pure and exported for reuse:
 
@@ -231,26 +244,28 @@ scopeModeForKey('3');                               // -> 'trace'
 activatedFlow(node, 'flow:parent');                 // -> 'flow:research-1' when node.data.flow differs, else null
 ```
 
+## Testing an embedded explorer
+
+If you write browser tests against a page that embeds `ActivityExplorer`,
+these `data-testid` attributes are available as hooks: `connection-status`,
+`flow-picker` / `flow-picker-item`, `scope-flow` / `scope-ancestors` /
+`scope-trace`, `fit-view`, `inspector` / `inspector-op`,
+`node-list-toggle`, `group-legend-item` (one per flow group) and `node-item`
+(one per entry in the accessible node list, which avoids canvas
+hit-testing).
+
 ## Development
 
-```
-npm run build   # tsc -p tsconfig.json
-npm test        # node --test tests/*.test.mjs (runs against dist/, build first)
+From a checkout of the
+[Tracery Graph repository](https://github.com/Atriarch-Systems/tracery-graph):
+
+```sh
+npm ci
+npm run build
+npm test -w @atriarch-systems/tracery-react
 ```
 
-Tests cover: `react-dom/server` rendering `ActivityExplorer` (via
-`useJournalSource` with `@atriarch-systems/tracery-core/fixtures`' sample trace)
-without throwing, including its flow labels; the feed reducer's full state
-machine (snapshot, events, heartbeat, disconnect, reconnect cursor, stale
-snapshot -> `truncated`, fallback to polling after two failures, recovery);
-`computeScope` in all three modes and `activatedFlow`'s child-group-activate
-rule; flow-picker ordering (`orderFlows`/`latestFlows`/`latestFlowId`); and
-the theme presets (`THEME_PRESETS.dark` matching `DEFAULT_GRAPH_THEME`/the
-chrome defaults field-for-field and rendering identically to no theme,
-`resolveThemeInput`'s four input shapes, and an SSR render with a non-dark
-preset setting `--tracery-accent`).
-
-See [`../../apps/hub/web`](../../apps/hub/web) for the hosted UI that embeds
-this package against a running hub, including a Playwright suite that
-exercises the same flow-list / trace-scope / inspector / drill-in behavior
-end to end.
+The hosted UI in
+[`apps/hub/web`](https://github.com/Atriarch-Systems/tracery-graph/tree/main/apps/hub/web)
+embeds this package against a running hub; its Playwright suite exercises the
+flow list, trace scope, inspector and drill-in end to end.

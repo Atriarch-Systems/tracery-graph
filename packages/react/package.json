@@ -2,7 +2,7 @@
   "name": "@atriarch-systems/tracery-react",
   "version": "0.1.6",
   "license": "Apache-2.0",
-  "description": "ActivityExplorer: a composite React explorer (flow picker, guided graph, inspector) and live-source hooks for Tracery Graph.",
+  "description": "React explorer for Tracery Graph with live activity graphs, flow navigation, and operation inspection.",
   "type": "module",
   "engines": { "node": ">=22.13" },
   "files": ["dist", "README.md", "LICENSE", "NOTICE"],

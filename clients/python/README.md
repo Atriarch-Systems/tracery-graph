@@ -1,10 +1,13 @@
 # atriarch-tracery-graph
 
-Python emitter SDK for [Tracery Graph](../../docs/SPEC.md) (module
-`atriarch.tracery`): batches `start`/`update`/`end`/`annotate` events for a
-flow and its ops and ships them to a hub, stdlib only. See `docs/SPEC.md` §5
-for the full contract this implements, and `../../packages/client` for the
-TypeScript sibling.
+Python SDK for sending activity events and linked flows to
+[Tracery Graph](https://github.com/Atriarch-Systems/tracery-graph) (module `atriarch.tracery`), using only the standard
+library. It batches `start`/`update`/`end`/`annotate` events for a flow and
+its ops and ships them to a hub. §5 of the
+[specification](https://github.com/Atriarch-Systems/tracery-graph/blob/main/docs/SPEC.md) has the full contract this
+implements, and
+[`@atriarch-systems/tracery-client`](https://github.com/Atriarch-Systems/tracery-graph/tree/main/packages/client) is the
+TypeScript equivalent.
 
 ## Install
 
@@ -19,58 +22,35 @@ Requires Python >=3.11. `atriarch` is a PEP 420 namespace package (there is
 no `atriarch/__init__.py`), so this can be installed alongside other
 `atriarch.*` distributions without conflict.
 
-## Quick start: a parent flow spawning a subagent flow
+## Trace a task and its child flow
+
+Start a local hub with `npx @atriarch-systems/tracery-hub`. Run this example
+with Python, then open [the explorer](http://127.0.0.1:8971/ui/) to see both flows.
 
 ```python
 import os
 from atriarch.tracery import ActivityTracer, HttpTransport
 
 tracer = ActivityTracer(
-    transport=HttpTransport(base_url="https://tracery.example.com", api_key=os.environ["TRACERY_API_KEY"]),
-    actor={"id": "agent:saga", "kind": "agent"},
+    transport=HttpTransport(
+        base_url="http://127.0.0.1:8971",
+        api_key=os.environ.get("TRACERY_API_KEY"),
+    ),
+    actor={"id": "agent:main", "kind": "agent"},
 )
-
-# Parent flow.
-flow = tracer.start_flow(label="Triage CVE-2026-1234")
-
-with flow.op(node="llm:main", name="llm.provider", kind="llm") as op:
-    op.update(context={"tokens": 120})
-    op.annotate(context={"note": "retrying after a rate limit"})
-    # op.end() is called automatically on exit: 'success', or 'error' with
-    # context={"error": exc.__class__.__name__} if the block raises.
-
-# Hand a subagent the link it needs to attach its own flow to this one.
-link = flow.spawn_link(op)
-spawn_subagent(link)  # however you launch the subagent process/task
-
+flow = tracer.start_flow(label="Prepare a report")
+with flow.op(node="planner", name="Find sources") as task:
+    child = tracer.start_flow(
+        label="Search the catalog",
+        actor={"id": "agent:research", "kind": "subagent"},
+        link=flow.spawn_link(task),
+    )
+    with child.op(node="catalog", name="Search", kind="tool") as search:
+        search.update(context={"matches": 3})
+    child.end()
 flow.end()
 tracer.close()
 ```
-
-The subagent process constructs its own tracer and starts its flow with the
-link it was handed:
-
-```python
-import os
-from atriarch.tracery import ActivityTracer, HttpTransport
-
-# `link` is whatever spawn_subagent above passed through (env var, IPC message, etc).
-sub_tracer = ActivityTracer(
-    transport=HttpTransport(base_url="https://tracery.example.com", api_key=os.environ["TRACERY_API_KEY"]),
-    actor={"id": "agent:saga/subagent:research-7", "kind": "subagent"},
-)
-
-sub_flow = sub_tracer.start_flow(label="Research CVE-2026-1234", link=link)
-with sub_flow.op(node="tool:search", name="tool.call", kind="tool"):
-    pass  # do the work; ends 'success' on exit
-
-sub_flow.end()
-sub_tracer.close()
-```
-
-The hub (or `project()` in `@atriarch-systems/tracery-core`) resolves the two flows
-into one trace, with a `spawn` edge from the parent's `llm:main` op to the
-subagent's root node.
 
 ## API
 

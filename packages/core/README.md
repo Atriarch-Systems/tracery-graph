@@ -1,13 +1,31 @@
 # @atriarch-systems/tracery-core
 
-Contract, validation, journal, flow reducers, trace assembly and visualizer
-projection for Tracery Graph. Pure TypeScript, no DOM, no React, no I/O.
-Runs in Node and browsers. See [`../../docs/SPEC.md`](../../docs/SPEC.md) §1–§2
-for the full semantics; this README is a usage guide.
+Turn activity events into flows, traces and graph data in Node.js or the
+browser. The library runs entirely in memory and has no React dependency.
 
-```
+## Install
+
+```sh
 npm install @atriarch-systems/tracery-core
 ```
+
+## Build a graph from sample events
+
+```ts
+import { buildFlows, project } from '@atriarch-systems/tracery-core';
+import { sampleTraceEvents, sampleFlowIds } from '@atriarch-systems/tracery-core/fixtures';
+
+const flows = buildFlows(sampleTraceEvents);
+const graph = project(flows, { mode: 'trace', trace: sampleFlowIds.parent });
+console.log(graph.nodes.length, graph.edges.length, graph.groups.length);
+```
+
+The sample includes one parent and two child flows. To use your own data,
+validate incoming events and append them to a journal as shown below.
+See the [event specification](https://github.com/Atriarch-Systems/tracery-graph/blob/main/docs/SPEC.md)
+for the wire format and ordering rules.
+
+## Exports
 
 ```ts
 import { validateEvent, validateBatch } from '@atriarch-systems/tracery-core';
@@ -123,19 +141,22 @@ approval, then spawns `subagent:research-1` and `subagent:research-2` from the
 same search op. Each subagent plans, searches, writes memory and reports back;
 research-1's memory write carries a `dataFrom` back to its own search, and
 research-2's search fails (its flow ends up `status: 'error'`). Fixed ids and
-timestamps, safe to assert against byte-for-byte; used by this package's own
-tests, by other workstreams, and by `scripts/demo.mjs`.
+timestamps, safe to assert against byte-for-byte: use it in your own tests,
+as sample data for a UI, or to try a hub without writing an emitter.
 
 ```ts
 import { sampleTraceEvents, sampleFlowIds, buildSampleFlows } from '@atriarch-systems/tracery-core/fixtures';
 
 const flows = buildSampleFlows();          // ReadonlyMap<string, Flow>, 3 flows
-flows.get(sampleFlowIds.research2).status; // 'error'
+flows.get(sampleFlowIds.research2)?.status; // 'error'
 ```
 
 ## Development
 
-```
-npm run build   # tsc -p tsconfig.json
-npm test        # node --test tests/*.test.mjs (runs against dist/, build first)
+From the [repository root](https://github.com/Atriarch-Systems/tracery-graph), run
+
+```sh
+npm ci
+npm run build -w @atriarch-systems/tracery-core
+npm test -w @atriarch-systems/tracery-core
 ```

@@ -1,18 +1,22 @@
 # @atriarch-systems/tracery-hub
 
-Standalone server for Tracery Graph (see [`../../docs/SPEC.md`](../../docs/SPEC.md)
-§6). Apps push events with a client SDK (`@atriarch-systems/tracery-client` or the
-Python `atriarch-tracery-graph`); the hub stores, sorts, serves and draws. Nothing
-renders in the producing app.
+Run a self-hosted [Tracery Graph](https://github.com/Atriarch-Systems/tracery-graph)
+server. Send events from TypeScript, Python or HTTP, then explore flows and
+traces in the built-in web UI.
 
-```
+## Run locally
+
+With Node.js 22.13 or later, run the following command.
+
+```sh
 npx @atriarch-systems/tracery-hub
 ```
 
-(or `node apps/hub/bin/hub.mjs` from a built source checkout) starts the server bound to `127.0.0.1:8971` with an in-memory store and
-**no authentication of its own** ("local mode" -- see "Auth mode" below): a
-single `default` workspace, no key to generate, copy, or configure. Every
-other setting below has a default.
+Open [the explorer](http://127.0.0.1:8971/ui/) and
+[send your first events](https://github.com/Atriarch-Systems/tracery-graph#quick-start).
+By default the server listens on loopback, uses the `default` workspace,
+and requires no key. It stores events in memory until the process exits.
+For persistent storage or remote access, configure the store and API keys below.
 
 ## Environment variables
 
@@ -32,7 +36,7 @@ other setting below has a default.
 | `TRACERY_LOG_LEVEL` | `info` | Pino log level (`fatal`..`trace`, or `silent`). |
 | `TRACERY_OPENAPI` | unset (off) | `1` (or `true`) serves the OpenAPI 3.1 document at `GET /v1/openapi.json`, with no authentication. Off by default: the document describes every route, so expose it only where you want that. The document is generated at build time and ships in the package as `openapi.json`; the hub never builds it at runtime. `0`, `false` or empty keep it off; any other value stops the hub at boot. |
 | `TRACERY_UI_DIR` | `<package>/web/dist` | Directory to serve at `/ui`. When it (or its `index.html`) is missing, `/ui` serves a plain "not built" page instead. |
-| `TRACERY_PUBLIC_URL` | unset | Absolute origin (scheme + host) used to build a share link's `url` and its `GET /s/:token` Open Graph tags (`docs/SHARING.md`). Unset means "use the inbound request's own origin" -- set this explicitly whenever the hub is reachable at a different public hostname than requests arrive on (behind a CDN, a path-rewriting gateway, etc.). |
+| `TRACERY_PUBLIC_URL` | unset | Absolute origin (scheme + host) used to build a share link's `url` and its `GET /s/:token` Open Graph tags ([`docs/SHARING.md`](https://github.com/Atriarch-Systems/tracery-graph/blob/main/docs/SHARING.md)). Unset means "use the inbound request's own origin" -- set this explicitly whenever the hub is reachable at a different public hostname than requests arrive on (behind a CDN, a path-rewriting gateway, etc.). |
 
 ### Auth mode
 
@@ -71,8 +75,8 @@ set `TRACERY_AUTH=none` at runtime behind a trusted access-control boundary.
 
 ```json
 [
-  { "id": "saga", "key": "s3cr3t-ingest-key", "workspace": "saga", "roles": ["ingest", "read"] },
-  { "id": "explorer", "key": "s3cr3t-read-key", "workspace": "saga", "roles": ["read"] },
+  { "id": "app", "key": "s3cr3t-ingest-key", "workspace": "demo", "roles": ["ingest", "read"] },
+  { "id": "explorer", "key": "s3cr3t-read-key", "workspace": "demo", "roles": ["read"] },
   { "id": "operator", "key": "s3cr3t-operator-key", "workspace": "*", "roles": ["ingest", "read", "admin"] }
 ]
 ```
@@ -102,7 +106,7 @@ an API key on requests that present no credential at all. A configured
 module's session cookie is then accepted anywhere a `read` role API key
 would be -- including `GET /v1/flows` and `WS /v1/live` above -- with no
 `Authorization` header or `?token=` at all. See
-[`../../docs/CLOUD.md`](../../docs/CLOUD.md) for what Tracery Cloud's SSO
+[`docs/CLOUD.md`](https://github.com/Atriarch-Systems/tracery-graph/blob/main/docs/CLOUD.md) for what Tracery Cloud's SSO
 offers.
 
 ## HTTP API
@@ -143,7 +147,7 @@ For the generator demo, allow its Vite origin explicitly on the target hub.
 | `GET` | `/v1/traces/:id/events` | `read` | Every event for every flow in the trace, cursor-ordered. |
 | `GET` | `/v1/workspaces` | `admin` | Workspace stats. A non-operator admin key only ever sees its own workspace. |
 | `DELETE` | `/v1/flows/:id` | `admin` | Deletes a flow and its events. `404` when unknown. |
-| `POST` | `/v1/shares` | `read` | Create a share link (`docs/SHARING.md`). Body: `{ target: { type: "flow"\|"trace", id }, mode?, includeContext?, expiresInDays? }`. Returns `{ id, token, url }`. |
+| `POST` | `/v1/shares` | `read` | Create a share link ([`docs/SHARING.md`](https://github.com/Atriarch-Systems/tracery-graph/blob/main/docs/SHARING.md)). Body: `{ target: { type: "flow"\|"trace", id }, mode?, includeContext?, expiresInDays? }`. Returns `{ id, token, url }`. |
 | `GET` | `/v1/shares` | `read` | List the caller's own shares (or every share in the workspace, for an admin key); tokens are never included. |
 | `DELETE` | `/v1/shares/:id` | `read`, creator or `admin` | Revoke a share. Idempotent; `404` when unknown. |
 | `PUT` | `/v1/shares/:id/preview` | `read`, creator or `admin` | Upload a PNG preview image (raw body, `Content-Type: image/png`, max 2 MB). |
@@ -158,7 +162,7 @@ For the generator demo, allow its Vite origin explicitly on the target hub.
 | `WS` | `/v1/live?workspace=&flow=&trace=&after=&token=` | `read` | Live feed: a `snapshot` frame, then `events` frames as they're ingested, then a `heartbeat` frame every 15s. Reconnect with `after=<cursor>`; a stale cursor gets a fresh `truncated: true` snapshot instead of a gap. A client that can't keep up (2s send deadline) is disconnected. |
 | `GET` | `/`, `/ui/*` | none (the UI does its own key entry) | Hosted explorer, when `apps/hub/web` was built into `TRACERY_UI_DIR`; otherwise a plain placeholder page. |
 
-See [`../../docs/SHARING.md`](../../docs/SHARING.md) for what a share is,
+See [`docs/SHARING.md`](https://github.com/Atriarch-Systems/tracery-graph/blob/main/docs/SHARING.md) for what a share is,
 snapshot vs. live, redaction rules, rate limits, and `TRACERY_PUBLIC_URL`.
 
 `workspace` is resolved from the API key, except for the `*` operator key,
@@ -333,12 +337,12 @@ docker compose -f apps/hub/docker-compose.yaml --profile postgres up --build pos
 
 Plain manifests in `k8s/` (Kustomize-friendly, no Helm); a Helm chart
 covering the same deployment (plus Ingress, ServiceMonitor and templated
-secrets) is at [`helm/`](helm/README.md).
+secrets) is at [`helm/`](https://github.com/Atriarch-Systems/tracery-graph/tree/main/apps/hub/helm#readme).
 
 Both run the hub as uid/gid `10001` with a read-only root filesystem, all
 capabilities dropped, no privilege escalation, `RuntimeDefault` seccomp and an
 `emptyDir` at `/tmp`. Keep those settings in your own manifests. The root
-[README's Kubernetes section](../../README.md#kubernetes) has a copy-paste
+[README's Kubernetes section](https://github.com/Atriarch-Systems/tracery-graph#kubernetes) has a copy-paste
 `securityContext` example.
 
 ```
@@ -416,13 +420,13 @@ module name/path, an import error, a missing `createExtensions` export, or a
 falls back to the community edition silently.
 
 ```sh
-TRACERY_EXTENSIONS_MODULE=@atriarch/tracery-cloud-ee node bin/hub.mjs   # npm package
-TRACERY_EXTENSIONS_MODULE=./local-extensions/index.js node bin/hub.mjs  # local path
+TRACERY_EXTENSIONS_MODULE=@example/hub-extensions npx @atriarch-systems/tracery-hub  # npm package
+TRACERY_EXTENSIONS_MODULE=./local-extensions/index.js npx @atriarch-systems/tracery-hub  # local path
 ```
 
 Tracery Cloud's implementation of this seam (SSO, audit log, RBAC scopes;
-[`../../docs/CLOUD.md`](../../docs/CLOUD.md)) lives in the private
-`tracery-cloud` repository, not here -- `HubExtensions` and
+[`docs/CLOUD.md`](https://github.com/Atriarch-Systems/tracery-graph/blob/main/docs/CLOUD.md)) is a separate product and
+is not part of this package -- `HubExtensions` and
 `TRACERY_EXTENSIONS_MODULE` are themselves generic and know nothing about
 Tracery Cloud specifically. Anything importing this package as a library
 (an extensions module included) can reach the pieces it needs via this

@@ -1,14 +1,14 @@
 [
   {
-    "id": "saga",
-    "key": "REPLACE_ME_ingest_key_for_saga",
-    "workspace": "saga",
+    "id": "app",
+    "key": "REPLACE_ME_ingest_key_for_app",
+    "workspace": "demo",
     "roles": ["ingest", "read"]
   },
   {
     "id": "explorer",
     "key": "REPLACE_ME_read_only_key_for_the_hosted_ui",
-    "workspace": "saga",
+    "workspace": "demo",
     "roles": ["read"]
   },
   {

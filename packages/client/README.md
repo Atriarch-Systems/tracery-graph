@@ -1,66 +1,53 @@
 # @atriarch-systems/tracery-client
 
-TypeScript emitter SDK for [Tracery Graph](../../docs/SPEC.md): batches
-`start`/`update`/`end`/`annotate` events for a flow and its ops, ships them to
-a hub (or straight into an in-process `Journal`), and reads them back through
-a small hub client. See `docs/SPEC.md` §5 for the full contract this
-implements.
+Send activity events to [Tracery Graph](https://github.com/Atriarch-Systems/tracery-graph)
+from JavaScript or TypeScript. Use `ActivityTracer` to record work and
+`HubClient` to query flows or subscribe to live updates.
 
 ## Install
 
-```
+```sh
 npm install @atriarch-systems/tracery-client
 ```
 
-## Quick start: a parent flow spawning a subagent flow
+## Trace a task and its child flow
 
-```ts
+Save this as `trace.mjs`. Start a local hub with
+`npx @atriarch-systems/tracery-hub`, then run `node trace.mjs` in a second terminal.
+
+```js
 import { ActivityTracer, httpTransport } from '@atriarch-systems/tracery-client';
 
 const tracer = new ActivityTracer({
-  transport: httpTransport({ baseUrl: 'https://tracery.example.com', apiKey: process.env.TRACERY_API_KEY! }),
-  actor: { id: 'agent:saga', kind: 'agent' },
+  transport: httpTransport({
+    baseUrl: 'http://127.0.0.1:8971',
+    apiKey: process.env.TRACERY_API_KEY,
+  }),
+  actor: { id: 'agent:main', kind: 'agent' },
 });
 
-// Parent flow.
-const flow = tracer.startFlow({ label: 'Triage CVE-2026-1234' });
-
-const op = flow.start({ node: 'llm:main', name: 'llm.provider', kind: 'llm' });
-op.update({ context: { tokens: 120 } });
-op.annotate({ context: { note: 'retrying after a rate limit' } });
-op.end({ status: 'success', context: { model: 'qwen3.6:35b-a3b' } });
-
-// Hand a subagent the link it needs to attach its own flow to this one.
-const link = flow.spawnLink(op);
-await spawnSubagent(link); // however you launch the subagent process/task
-
+const flow = tracer.startFlow({ label: 'Prepare a report' });
+const task = flow.start({ node: 'planner', name: 'Find sources' });
+const child = tracer.startFlow({
+  label: 'Search the catalog',
+  actor: { id: 'agent:research', kind: 'subagent' },
+  link: flow.spawnLink(task),
+});
+const search = child.start({ node: 'catalog', name: 'Search', kind: 'tool' });
+search.end({ context: { matches: 3 } });
+child.end();
+task.end();
 flow.end();
-await tracer.flush();
 await tracer.close();
 ```
 
-The subagent process constructs its own tracer and starts its flow with the
-link it was handed:
+Open [the explorer](http://127.0.0.1:8971/ui/), select **Prepare a report**
+and switch to the whole trace. The planner and research agent are connected
+by a spawn edge. For a worker in a different process, pass the result of
+`flow.spawnLink(task)` to that worker and use it as the child flow's `link`.
 
-```ts
-import { ActivityTracer, httpTransport } from '@atriarch-systems/tracery-client';
-
-// `link` is whatever `spawnSubagent` above passed through (env var, IPC message, etc).
-const subTracer = new ActivityTracer({
-  transport: httpTransport({ baseUrl: 'https://tracery.example.com', apiKey: process.env.TRACERY_API_KEY! }),
-  actor: { id: 'agent:saga/subagent:research-7', kind: 'subagent' },
-});
-
-const subFlow = subTracer.startFlow({ label: 'Research CVE-2026-1234', link });
-const searchOp = subFlow.start({ node: 'tool:search', name: 'tool.call', kind: 'tool' });
-searchOp.end();
-subFlow.end();
-await subTracer.close();
-```
-
-The hub (or `project()` in `@atriarch-systems/tracery-core`) resolves the two flows
-into one trace, with a `spawn` edge from the parent's `llm:main` op to the
-subagent's root node.
+Local mode needs no key. For a hub with authentication, set
+`TRACERY_API_KEY` to a key with the `ingest` role.
 
 ## API
 
@@ -90,8 +77,8 @@ subagent's root node.
 
 ### Transports
 
-- `httpTransport({ baseUrl, apiKey, workspace?, fetch?, retries = 5, backoffMs = 200 })`
-  — POSTs batches to `${baseUrl}/v1/events` with `Authorization: Bearer`.
+- `httpTransport({ baseUrl, apiKey?, workspace?, fetch?, retries = 5, backoffMs = 200 })`
+  — POSTs batches to `${baseUrl}/v1/events` with a bearer token when configured.
   Retries network errors and 5xx with exponential backoff; 4xx is dropped,
   not retried. Never throws into the caller.
 - `memoryTransport()` — records every batch on `.batches` (readonly array of
@@ -107,6 +94,7 @@ import { HubClient } from '@atriarch-systems/tracery-client';
 
 const hub = new HubClient({ baseUrl: 'https://tracery.example.com', apiKey: '...' });
 const { flows } = await hub.listFlows({ limit: 20, status: 'running' });
+if (!flows.length) throw new Error('No running flows');
 const flow = await hub.getFlow(flows[0].id);
 const trace = await hub.getTrace(flow.trace);
 const dispose = hub.live({ trace: flow.trace }, (frame) => console.log(frame));
@@ -120,16 +108,20 @@ backoff (capped at 10s) from the last cursor it saw on disconnect, and
 returns a disposer. Works in Node (global `fetch`/`WebSocket`) and in
 browsers; pass `{ fetch, WebSocket }` to override either.
 
-## Status
+### Response types
 
+`HubClient` returns the hub's JSON response bodies:
+
+- `FlowSummary` (`getFlow`, and each entry of `listFlows().flows`) is a flow
+  with its `ops` and `nodes` as plain objects keyed by id, plus its `edges`.
+- `Trace` (`getTrace`) holds the trace's `root` flow id, its member `flows`,
+  the parent/child `links` between them, and `missing` parent flow ids that
+  were referenced but never received.
+- `ListFlowsResult` (`listFlows`) is `{ flows, nextBefore? }`, newest first.
+  Pass `nextBefore` as `before` to fetch the next page; it is absent on the
+  last page.
+
+These differ from `@atriarch-systems/tracery-core`'s in-process `Flow` and
+`Trace`, whose `ops` and `nodes` are `Map`s: a `Map` does not survive JSON.
 `NodeRecord`, `OpRecord`, `EdgeRecord`, `TimelineEntry`, `FlowStatus` and
-`NodeStatus` in `src/hub-types.stub.ts` are re-exported straight from
-`@atriarch-systems/tracery-core`. `FlowSummary` and `Trace` in that same file are
-still locally defined: they mirror core's `Flow`/`Trace` with `ops`/`nodes`
-flattened from `ReadonlyMap` to plain objects, since a `Map` does not
-survive `JSON.stringify`/`JSON.parse` and these two types describe the
-hub's JSON response bodies, not the in-process reducer output. The hub
-itself (`apps/hub`) has not shipped yet, so treat the exact response
-envelopes -- `ListFlowsResult` in particular -- as a best-effort reading of
-`docs/SPEC.md` §6 rather than a confirmed schema until the hub publishes
-its OpenAPI document (`openapi.json` in the hub package).
+`NodeStatus` are the same types core exports.

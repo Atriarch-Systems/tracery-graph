@@ -2,7 +2,7 @@
   "name": "@atriarch-systems/tracery-client",
   "version": "0.1.6",
   "license": "Apache-2.0",
-  "description": "Tracery Graph emitter SDK: ActivityTracer, transports and a hub read client.",
+  "description": "TypeScript SDK for sending activity events to Tracery Graph and reading flows, traces, and live updates.",
   "type": "module",
   "engines": { "node": ">=22.13" },
   "files": ["dist", "README.md", "LICENSE", "NOTICE"],
