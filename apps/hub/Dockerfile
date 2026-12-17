@@ -91,7 +91,9 @@ FROM alpine:3.24.4@sha256:93b41ef40b1677fce8fcc64ff4af09daddfacf5040afde618bc46c
 RUN apk add --no-cache python3 git abuild xz
 COPY --from=rootfs /rootfs/lib/apk/db/installed /runtime-installed
 COPY scripts/container-sources.py /container-sources.py
-RUN python3 /container-sources.py collect
+# Prefer Alpine's release mirror when upstream hosts are unavailable.
+# abuild falls back to the recipe URL and verifies the same pinned checksums.
+RUN DISTFILES_MIRROR=https://distfiles.alpinelinux.org/distfiles/v3.24 python3 /container-sources.py collect
 # Where the archive is published. Only this cheap step depends on these values.
 ARG SOURCE_IMAGE_REPOSITORY=atriarchsystems/tracery-hub
 ARG SOURCE_RELEASE_REPOSITORY=Atriarch-Systems/tracery-graph
