@@ -23,8 +23,8 @@ function waitOneFrame(): Promise<void> {
  * group drag rather than a click. `screen2GraphCoords` already divides by the current zoom
  * scale, so a flat graph-unit threshold behaves like a few screen pixels at any zoom level. */
 const GROUP_DRAG_THRESHOLD = 4;
-/** Beyond this many nodes the glow (canvas `shadowBlur`, a CPU-bound effect) is not drawn. */
-const SHADOW_NODE_LIMIT = 150;
+/** Above this size, skip expensive shadows and limit paints for short transitions. */
+const DENSE_GRAPH_THRESHOLD = 150;
 /** How long the graph stays fully idle (engine stopped, nothing animating) before its frame loop is paused. */
 const IDLE_PAUSE_MS = 600;
 /** Pan/zoom must be still this long before the pointer (hit) canvas is repainted for the new view. */
@@ -199,6 +199,18 @@ export function ActivityGraph<N = unknown, E = unknown>(props: ActivityGraphProp
     return () => clearTimeout(timer);
   }, [nodes, edges, reduced, layoutKey]);
 
+  // On dense graphs, let force-graph render interactions and engine ticks at
+  // native speed. Request at most 30 additional paints/sec for short effects.
+  // Only the canvas component updates, without replacing graphData or touching
+  // the hit-area callback. Settled pulses never enter this path.
+  const limitEffects = visible && animating && !dragging && nodes.length > DENSE_GRAPH_THRESHOLD;
+  const [effectFrame, setEffectFrame] = useState(0);
+  useEffect(() => {
+    if (!limitEffects) return;
+    const timer = setInterval(() => setEffectFrame(v => v + 1), Math.ceil(1000 / 30));
+    return () => clearInterval(timer);
+  }, [limitEffects]);
+
   const idleTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const wake = useCallback(() => {
     if (!visible) return;
@@ -268,7 +280,7 @@ export function ActivityGraph<N = unknown, E = unknown>(props: ActivityGraphProp
   // eslint-disable-next-line react-hooks/exhaustive-deps -- groupsKey stands for the group list's content
   const dimmedGroups = useMemo(() => new Set(groupsRef.current.filter(g => g.dimmed).map(g => g.id)), [groupsKey]);
   const theme = useMemo(() => resolveGraphTheme(props.theme), [props.theme]);
-  const shadows = !reduced && nodes.length <= SHADOW_NODE_LIMIT;
+  const shadows = !reduced && nodes.length <= DENSE_GRAPH_THRESHOLD;
   useEffect(() => { layoutVersion.current++; }, [groupsKey]);
 
   // Canvas callbacks. Each one is a stable identity that changes exactly when something it draws
@@ -279,11 +291,12 @@ export function ActivityGraph<N = unknown, E = unknown>(props: ActivityGraphProp
     const { left, top, right, bottom } = viewport.current;
     const { w, h } = box(n);
     if (n.x + w/2 < left || n.x - w/2 > right || n.y + h/2 < top || n.y - h/2 > bottom) return;
-    drawNode(n, ctx, selected ?? null, reduced, groupAlpha(n, dimmedGroups), theme, shadows, now, undefined, true);
-    if (pulse && isNodeActive(n.spec, now) && endsAt(n.entry) <= now &&
+    // During dense transitions use a single canvas for both effects.
+    drawNode(n, ctx, selected ?? null, reduced, groupAlpha(n, dimmedGroups), theme, shadows, now, undefined, !pulse || !limitEffects);
+    if (pulse && !limitEffects && isNodeActive(n.spec, now) && endsAt(n.entry) <= now &&
         (n.spec.activity?.enteredAt ?? 0) + 450 <= now) pulses.current.active.push(n);
   // animating requests one final paint at rest even if the last animated frame was delayed.
-  }, [selected, reduced, dimmedGroups, theme, shadows, nodes, edges, pulse, animating, visible]);
+  }, [selected, reduced, dimmedGroups, theme, shadows, nodes, edges, pulse, animating, visible, limitEffects, effectFrame]);
   const paintLink = useCallback((l: RuntimeEdge, ctx: CanvasRenderingContext2D) =>
     drawLink(l, ctx, selected ?? null, reduced, theme, shadows, frameTime.current),
   [selected, reduced, theme, shadows, nodes, edges]);
@@ -521,7 +534,7 @@ export function ActivityGraph<N = unknown, E = unknown>(props: ActivityGraphProp
       nodeLabel={hideLabel} linkLabel={hideLabel}
       // Repaint every frame only while something animates or moves; otherwise on change. The hit canvas
       // is repainted on its own schedule (see refreshHitArea), so a still graph costs no frames.
-      autoPauseRedraw={!animating && !dragging}
+      autoPauseRedraw={(!animating || limitEffects) && !dragging}
       nodePointerAreaPaint={paintPointerArea}
       onNodeClick={handleNodeClick} onBackgroundClick={handleBackgroundClick}
       onNodeDrag={handleNodeDrag} onNodeDragEnd={handleNodeDragEnd}

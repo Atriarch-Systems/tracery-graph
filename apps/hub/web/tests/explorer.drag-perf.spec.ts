@@ -338,11 +338,22 @@ test('measure settled, streaming and idle canvas work', async ({ page }) => {
   await expect(page.locator('canvas').first()).toBeVisible();
   await page.waitForTimeout(2200);
   const taskTime = async () => (await session.send('Performance.getMetrics')).metrics.find(m => m.name === 'TaskDuration')!.value;
-  for (const phase of ['settled', 'streaming', 'idle']) {
-    await page.evaluate(({phase, count, t0}) => {
+  for (const phase of ['settled', 'streaming', 'idle', 'arrivals']) {
+    await page.evaluate(({phase, count, t0, root}) => {
       const w = window as unknown as { counts: Record<string, number>; __sendTraceryFrame: (f: unknown) => void; timer: number };
       if (phase === 'settled') return;
       clearInterval(w.timer);
+      if (phase === 'arrivals') {
+        let id = 300000;
+        w.timer = window.setInterval(() => {
+          const cursor = ++id;
+          w.__sendTraceryFrame({ type:'events', cursor, events:[{
+            ...root, cursor, id:'live-'+id, node:'node:'+id, op:'op:'+id,
+            ts:t0+id, root:false, parentOp:root.op, parentNode:root.node,
+          }] });
+        }, 250);
+        return;
+      }
       let cursor = phase === 'idle' ? 200000 : 100000;
       const send = (indices: number[]) => w.__sendTraceryFrame({type:'events',events:indices.map(i => ({
         v:1,id:'change-'+(++cursor),ts:t0+cursor,flow:'flow:big',op:'op:'+i,node:'node:'+i,
@@ -351,7 +362,7 @@ test('measure settled, streaming and idle canvas work', async ({ page }) => {
       })),cursor});
       if (phase === 'idle') send(Array.from({length:Math.floor(count/5)},(_,i)=>i*5+4));
       else w.timer = window.setInterval(()=>send([4]),250);
-    }, {phase, count:BIG_NODES,t0:T0});
+    }, {phase, count:BIG_NODES,t0:T0,root:events[0]!});
     await page.waitForTimeout(1500);
     await page.evaluate(() => Object.assign((window as unknown as { counts: object }).counts, {frames:0,labels:0,curves:0}));
     const start = await taskTime();

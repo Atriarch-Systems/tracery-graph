@@ -106,6 +106,8 @@ preference by default. Pass `motion={false}` to disable motion for everyone.
   while the graph is settled. Only visible active cards pulse. The main canvas
   can pause between updates, and both layers pause while hidden. When the last
   pulse stops, the overlay releases its pixel buffer.
+- Above 150 nodes, transitions request at most 30 extra paints per second.
+  Dragging, zooming and layout ticks can still repaint at the display rate.
 - In `layoutMode="guided"` a drop pins the card and repaints; it does not
   restart the force simulation (`cooldownTicks` is 1, the collision force is off).
 - A data-only update (labels, status, activity) keeps the existing graph and
