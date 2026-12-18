@@ -15,7 +15,7 @@ on:
         type: string
         required: false
       npm_provenance:
-        description: Publish npm packages with a provenance attestation. Needs GitHub-hosted runners (ubuntu-latest); off publishes from the self-hosted runner with NPMJS_TOKEN
+        description: Use a GitHub-hosted publisher for npm provenance. Off uses the self-hosted path, including the Reliquary worker when enabled.
         type: boolean
         default: false
 permissions:
@@ -34,6 +34,7 @@ jobs:
       tag: ${{ steps.context.outputs.tag }}
       version: ${{ steps.context.outputs.version }}
       publish: ${{ steps.context.outputs.publish }}
+      reliquary: ${{ vars.TRACERY_RELIQUARY_RELEASE == 'true' && 'yes' || 'no' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: { persist-credentials: false, fetch-depth: 0 }
@@ -47,6 +48,8 @@ jobs:
         env:
           RELEASE_OPERATION: ${{ inputs.operation }}
           RELEASE_INPUT_VERSION: ${{ inputs.version }}
+          TRACERY_PUBLIC_NPM_ENABLED: ${{ vars.TRACERY_PUBLIC_NPM_ENABLED }}
+          RELIQUARY_BETA: ${{ vars.TRACERY_RELIQUARY == 'true' && vars.RELIQUARY_NPM_TAG == 'beta' && 'true' || 'false' }}
 
   validate:
     needs: prepare
@@ -57,6 +60,18 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with: { node-version: '22.23.2' }
+      - name: Number private npm betas in the validation checkout
+        if: >-
+          vars.TRACERY_RELIQUARY == 'true' && vars.RELIQUARY_NPM_TAG == 'beta' &&
+          github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+          inputs.operation == 'validate'
+        env:
+          RELEASE_OPERATION: ${{ inputs.operation }}
+          RELIQUARY_BETA: 'true'
+        run: |
+          mkdir -p artifacts/reports
+          node scripts/release-beta.mjs > artifacts/reports/beta-versions.json
+          cat artifacts/reports/beta-versions.json
       - run: npm ci
       - run: npm run license:check
       - run: node --test scripts/release-*.test.mjs
@@ -174,6 +189,46 @@ jobs:
         if: always()
         run: docker image rm "$LOCAL_IMAGE" "$LOCAL_SOURCES_IMAGE" || true
 
+  # The stage identity can read, add and preview. It cannot authorize a release.
+  reliquary-plan:
+    needs: [prepare, validate, containers]
+    if: >-
+      (needs.prepare.outputs.publish == 'true' && needs.prepare.outputs.reliquary == 'yes') ||
+      (vars.TRACERY_RELIQUARY == 'true' && github.event_name == 'workflow_dispatch' &&
+       github.ref == 'refs/heads/main' && inputs.operation == 'validate')
+    runs-on: [self-hosted, Linux, X64, arc-amd64]
+    timeout-minutes: 12
+    environment: tracery-staging
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      plan_hash: ${{ steps.preview.outputs.plan_hash }}
+      eligible: ${{ steps.preview.outputs.eligible }}
+      mode: ${{ steps.preview.outputs.mode }}
+      transport: ${{ steps.preview.outputs.transport }}
+    env:
+      RELIQUARY_BASE_URL: ${{ vars.RELIQUARY_BASE_URL }}
+      RELIQUARY_CI_AUDIENCE: ${{ vars.RELIQUARY_CI_AUDIENCE }}
+      RELIQUARY_REPOSITORY: ${{ vars.RELIQUARY_REPOSITORY || 'npm-hosted' }}
+      RELIQUARY_RULE_ID: ${{ vars.RELIQUARY_RULE_ID || 'tracery' }}
+      RELIQUARY_NPM_TAG: ${{ needs.prepare.outputs.publish == 'true' && 'latest' || vars.RELIQUARY_NPM_TAG }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '22.23.2' }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with: { name: release-candidate-npm, path: artifacts }
+      - name: Verify and stage tested npm artifacts
+        run: |
+          set -euo pipefail
+          (cd artifacts && sha256sum -c reports/npm-SHA256SUMS)
+          test "$(cat artifacts/reports/source-commit.txt)" = "$GITHUB_SHA"
+          node scripts/release-reliquary.mjs stage artifacts/npm
+      - id: preview
+        run: node scripts/release-reliquary.mjs preview artifacts/npm
+
   # Publication is three jobs run in order, so each credential is only present
   # where it is used and the GitHub release is only undrafted after everything
   # (npm and Docker Hub) is published:
@@ -183,8 +238,19 @@ jobs:
   #                supports Trusted Publishing only on GitHub-hosted runners)
   #   publish      Docker Hub images, then undraft the GitHub release with its evidence
   preflight:
-    if: needs.prepare.outputs.publish == 'true'
-    needs: [prepare, validate, containers]
+    needs: [prepare, validate, containers, reliquary-plan]
+    # A disabled pilot must preserve the legacy path. A failed or held
+    # opted-in release must never fall through to that path.
+    if: >-
+      ${{ !cancelled() && needs.prepare.result == 'success' && needs.validate.result == 'success' &&
+      needs.containers.result == 'success' && needs.prepare.outputs.publish == 'true' &&
+      ((needs.prepare.outputs.reliquary == 'no' && needs.reliquary-plan.result == 'skipped') ||
+       (needs.prepare.outputs.reliquary == 'yes' && needs.reliquary-plan.result == 'success' &&
+        needs.reliquary-plan.outputs.eligible == 'true' && needs.reliquary-plan.outputs.plan_hash != '' &&
+        ((inputs.npm_provenance && needs.reliquary-plan.outputs.transport == 'github' &&
+          contains(fromJSON('["manual","automatic"]'), needs.reliquary-plan.outputs.mode)) ||
+         (!inputs.npm_provenance && needs.reliquary-plan.outputs.transport == 'npm' &&
+          needs.reliquary-plan.outputs.mode == 'automatic')))) }}
     runs-on: [self-hosted, Linux, X64, arc-amd64]
     timeout-minutes: 15
     permissions:
@@ -233,7 +299,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
 
   publish-npm:
-    if: needs.prepare.outputs.publish == 'true'
+    if: ${{ !cancelled() && needs.prepare.outputs.publish == 'true' && needs.prepare.outputs.reliquary == 'no' && needs.preflight.result == 'success' }}
     needs: [prepare, validate, preflight]
     # Self-hosted by default. With npm_provenance it moves to a GitHub-hosted runner:
     # npm provenance and Trusted Publishing need one and the workflow's OIDC identity.
@@ -283,9 +349,48 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPMJS_TOKEN }}
 
+  # Enable this route only after an internal pilot. The registry owns the
+  # direct npm credential. The GitHub-hosted path uses trusted publishing.
+  publish-reliquary:
+    if: needs.prepare.outputs.publish == 'true' && needs.prepare.outputs.reliquary == 'yes'
+    needs: [prepare, validate, preflight, reliquary-plan]
+    runs-on: ${{ inputs.npm_provenance && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64","arc-amd64"]') }}
+    timeout-minutes: 20
+    environment: tracery-public
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      RELIQUARY_BASE_URL: ${{ vars.RELIQUARY_BASE_URL }}
+      RELIQUARY_CI_AUDIENCE: ${{ vars.RELIQUARY_CI_AUDIENCE }}
+      RELIQUARY_REPOSITORY: ${{ vars.RELIQUARY_REPOSITORY || 'npm-hosted' }}
+      RELIQUARY_RULE_ID: ${{ vars.RELIQUARY_RULE_ID || 'tracery' }}
+      RELIQUARY_NPM_TAG: latest
+      RELIQUARY_PLAN_HASH: ${{ needs.reliquary-plan.outputs.plan_hash }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '22.23.2' }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with: { name: release-candidate-npm, path: artifacts }
+      - name: Recheck the candidate approved for distribution
+        run: |
+          set -euo pipefail
+          (cd artifacts && sha256sum -c reports/npm-SHA256SUMS)
+          test "$(cat artifacts/reports/source-commit.txt)" = "$GITHUB_SHA"
+      - name: Install the trusted publishing client
+        if: inputs.npm_provenance
+        run: npm install -g --ignore-scripts --no-audit --no-fund npm@11.21.0
+      - name: Require verified publication before releasing containers
+        run: node scripts/release-reliquary.mjs "${{ inputs.npm_provenance && 'publish' || 'deliver' }}" artifacts/npm
+
   publish:
-    if: needs.prepare.outputs.publish == 'true'
-    needs: [prepare, validate, containers, preflight, publish-npm]
+    needs: [prepare, validate, containers, preflight, publish-npm, publish-reliquary]
+    if: >-
+      ${{ !cancelled() && needs.prepare.outputs.publish == 'true' && needs.preflight.result == 'success' &&
+      ((needs.prepare.outputs.reliquary == 'no' && needs.publish-npm.result == 'success' && needs.publish-reliquary.result == 'skipped') ||
+       (needs.prepare.outputs.reliquary == 'yes' && needs.publish-reliquary.result == 'success' && needs.publish-npm.result == 'skipped')) }}
     runs-on: [self-hosted, Linux, X64, arc-amd64]
     timeout-minutes: 30
     permissions:

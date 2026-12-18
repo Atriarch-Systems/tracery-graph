@@ -1,8 +1,16 @@
 import { appendFileSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
-export function releaseContext({ event, ref, operation, version }, packageVersion) {
-  if (!/^0\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(packageVersion)) throw Error('Expected a stable 0.x package version');
+export function releaseContext({
+  event, ref, operation, version, reliquaryBeta = false, publicNpmEnabled = false,
+}, packageVersion) {
+  // Stop before staging a stable build, creating a tag or requesting publisher credentials.
+  if ((event === 'push' || operation === 'publish') && publicNpmEnabled !== true) {
+    throw Error('Public npm publishing is disabled. Use validate for the private trial.');
+  }
+  const internalBeta = reliquaryBeta && event === 'workflow_dispatch' && operation === 'validate' &&
+    /^0\.(0|[1-9]\d*)\.(0|[1-9]\d*)-beta\.(0|[1-9]\d*)$/.test(packageVersion);
+  if (!internalBeta && !/^0\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(packageVersion)) throw Error('Expected a stable 0.x package version');
   const tag = `v${packageVersion}`;
   if (event === 'push') {
     if (ref !== `refs/tags/${tag}`) throw Error('Tag must match the prepared package version');
@@ -40,7 +48,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     readFileSync('apps/hub/k8s/deployment.yaml', 'utf8'));
   if (deployErrors.length) throw Error(`Bump the deployment image tags with the version:\n${deployErrors.join('\n')}`);
   const context = releaseContext({ event: process.env.GITHUB_EVENT_NAME, ref: process.env.GITHUB_REF,
-    operation: process.env.RELEASE_OPERATION, version: process.env.RELEASE_INPUT_VERSION }, root.version);
+    operation: process.env.RELEASE_OPERATION, version: process.env.RELEASE_INPUT_VERSION,
+    publicNpmEnabled: process.env.TRACERY_PUBLIC_NPM_ENABLED === 'true',
+    reliquaryBeta: process.env.RELIQUARY_BETA === 'true' }, root.version);
   for (const [name, value] of Object.entries(context)) appendFileSync(process.env.GITHUB_OUTPUT, `${name}=${value}\n`);
   console.log(`${context.publish ? 'Publish' : 'Validate only'} ${context.tag}`);
 }

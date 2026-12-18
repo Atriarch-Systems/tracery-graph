@@ -1,5 +1,7 @@
 # Publishing npm and Docker releases
 
+**Public npm publishing is off by default.** Leave the Actions variable `TRACERY_PUBLIC_NPM_ENABLED` unset during the private beta trial. Both version-tag pushes and manual **publish** requests stop in `prepare` before either npm route, Docker Hub or GitHub release publication. Manual **validate** remains available. After verifying private installs and approving a public release, set the variable to exactly `true`. Remove it to block future public runs. This switch applies to revisions containing the guard and cannot stop an active upload.
+
 Publication runs through [release.yaml](../.github/workflows/release.yaml) on
 Atriarch's self-hosted runners. Only with the optional **npm_provenance** input does the npm
 publish job move to a GitHub-hosted runner, so the packages carry npm provenance (see "How the
@@ -257,3 +259,13 @@ Never move a version tag or unpublish packages to disguise a partial release.
 `latest`, `latest-amd64` and `latest-arm64` are moving aliases; version tags remain
 available for reproducible installs. Python, plugin and wire-contract versions
 remain independent of this coordinated npm/container release.
+
+## Optional Reliquary distribution pilot
+
+When public releases are enabled, the existing npm route is the default. The pilot uses the tested tarballs from the same run. It does not rebuild in a privileged job. Give the protected `tracery-staging` environment a dedicated CI trust policy limited to the release workflow on main, repository read and add, and `nexus:distribution:preview`. Configure `RELIQUARY_BASE_URL` and `RELIQUARY_CI_AUDIENCE` as protected variables. The defaults for `RELIQUARY_REPOSITORY` and `RELIQUARY_RULE_ID` are `npm-hosted` and `tracery`.
+
+For a private trial, configure a preview-only server rule and set `TRACERY_RELIQUARY=true` at repository level. Set `RELIQUARY_NPM_TAG` to `latest` for stable candidates or `beta` for a private beta. Choose **validate** on main. The staging job verifies the release checksums and source commit, uploads missing packages to the hosted repository, reads them back and previews the manifest. On beta validation, the disposable checkout gives each stable workspace its next patch version with `-beta.<run_id>`, pins internal dependencies to the matching betas and records `artifacts/reports/beta-versions.json` before packaging. Prepared `0.x.y-beta.N` versions keep their own numbers. Reruns reuse the same identities and must have identical bytes. Start a new validation run for changed content. The beta version edits stay in the disposable checkout. A release containing a private version stays internal. Validation never publishes npm packages, tags, images or GitHub releases.
+
+For the reviewed public rollout, configure a separate `tracery-public` environment with required reviewers, the same protected endpoint variables and a narrow CI trust policy for the exact runner, environment, workflow, event and ref. Grant repository read and `nexus:distribution:publish`. The default self-hosted route requires an automatic direct npm rule and a running Reliquary worker with the bound credential. With **npm_provenance** selected, use a GitHub transport rule and authorize the protected GitHub-hosted workflow as trusted publisher for all five packages. A manual GitHub rule also requires administrator approval of this exact plan in Distribution. Verify HTTPS connectivity for the selected runner. Configure tag trust separately before admitting tag releases.
+
+Only after approval, set the separate repository variable `TRACERY_RELIQUARY_RELEASE=true` to route public releases through Reliquary. The ordinary **publish** operation still requires the exact stable version. A failed, mismatched or held plan stops the release before preflight. Later publication steps require verified npm success on exactly one route. Inspect Distribution before resuming the same release. To pause all future publication, unset `TRACERY_PUBLIC_NPM_ENABLED` and disable the live Reliquary rule. Turning off only `TRACERY_RELIQUARY_RELEASE` selects the legacy npm path when public releases are enabled.
