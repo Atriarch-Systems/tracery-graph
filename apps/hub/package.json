@@ -2,7 +2,21 @@
   "name": "@atriarch-systems/tracery-hub",
   "version": "0.1.7",
   "license": "Apache-2.0",
-  "description": "Self-hosted Tracery Graph server for event ingestion, storage, live updates, and a browser-based activity explorer.",
+  "description": "Self-hosted Tracery Graph server with event ingestion, memory, SQLite, or Postgres storage, live WebSockets, share links, and a built-in web UI.",
+  "keywords": [
+    "tracery",
+    "tracery-graph",
+    "agent-observability",
+    "llm-tracing",
+    "ai-agents",
+    "multi-agent",
+    "self-hosted",
+    "fastify",
+    "sqlite",
+    "postgres",
+    "trace-viewer",
+    "atriarch"
+  ],
   "type": "module",
   "engines": {
     "node": ">=22.13"
@@ -11,7 +25,7 @@
     "type": "ko-fi",
     "url": "https://ko-fi.com/demonslyr"
   },
-  "homepage": "https://github.com/Atriarch-Systems/tracery-graph/tree/main/apps/hub#readme",
+  "homepage": "https://atriarch.systems/apps/tracery/",
   "bugs": {
     "url": "https://github.com/Atriarch-Systems/tracery-graph/issues"
   },

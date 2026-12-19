@@ -36,7 +36,9 @@ For persistent storage or remote access, configure the store and API keys below.
 | `TRACERY_LOG_LEVEL` | `info` | Pino log level (`fatal`..`trace`, or `silent`). |
 | `TRACERY_OPENAPI` | unset (off) | `1` (or `true`) serves the OpenAPI 3.1 document at `GET /v1/openapi.json`, with no authentication. Off by default: the document describes every route, so expose it only where you want that. The document is generated at build time and ships in the package as `openapi.json`; the hub never builds it at runtime. `0`, `false` or empty keep it off; any other value stops the hub at boot. |
 | `TRACERY_UI_DIR` | `<package>/web/dist` | Directory to serve at `/ui`. When it (or its `index.html`) is missing, `/ui` serves a plain "not built" page instead. |
-| `TRACERY_PUBLIC_URL` | unset | Absolute origin (scheme + host) used to build a share link's `url` and its `GET /s/:token` Open Graph tags ([`docs/SHARING.md`](https://github.com/Atriarch-Systems/tracery-graph/blob/main/docs/SHARING.md)). Unset means "use the inbound request's own origin" -- set this explicitly whenever the hub is reachable at a different public hostname than requests arrive on (behind a CDN, a path-rewriting gateway, etc.). |
+| `TRACERY_PUBLIC_URL` | unset | Absolute origin (scheme and host, trailing slashes stripped) used for share link URLs and Open Graph tags ([`docs/SHARING.md`](https://github.com/Atriarch-Systems/tracery-graph/blob/main/docs/SHARING.md)). Unset means the inbound request's own origin. |
+| `TRACERY_ALLOWED_ORIGINS` | unset | Comma-separated exact `http(s)` origins (no paths, no trailing slashes, no wildcards) allowed to call the hub from browsers. See [Cross-origin requests](#cross-origin-requests). |
+| `TRACERY_EXTENSIONS_MODULE` | unset | npm package name or path to an ESM module loaded by `bin/hub.mjs`. Load failures stop the hub at boot. See [Extensions](#extensions). |
 
 ### Auth mode
 
@@ -263,16 +265,74 @@ takes the fast path again.
 
 ### Retention
 
-Every 60s, the sweeper deletes the oldest complete flows first -- oldest by
-`startedAt` -- until the workspace is both under `TRACERY_RETENTION_HOURS`
-and under `TRACERY_MAX_EVENTS_PER_WORKSPACE`. A `running` flow younger than
-the retention window is never swept; a `running` flow *older* than the
-window is treated as stale and is swept like any other (this is a safety
-valve against a producer that never sends `end`, not a guarantee that
-long-running flows survive indefinitely -- keep `TRACERY_RETENTION_HOURS`
-generous for genuinely long-running work).
+Every 60 s, the sweeper deletes whole flows, complete flows first and oldest
+by `startedAt` first, until the workspace is under both
+`TRACERY_RETENTION_HOURS` and `TRACERY_MAX_EVENTS_PER_WORKSPACE`. A `running`
+flow younger than the retention window is never swept. A `running` flow older
+than the window is swept so a producer that never sends `end` cannot pin data
+indefinitely. Events sent with old producer timestamps are swept within a
+minute of arriving.
+
+## Behavior and limits
+
+### Ingest order and partial flows
+
+- **Deduplication.** An event whose `id` is already stored in the workspace is
+  counted in `duplicates` and ignored. Retrying a batch is always safe.
+- **Ordering.** Inside a flow, events are applied in `(ts, seq ?? 0, arrival)`
+  order. Hub consumers follow the hub-assigned `cursor`, which only grows.
+- **Late events.** Events for a retained flow are accepted and re-projected.
+  A late `start` reopens a flow that looked complete.
+- **Partial flows.** An `update`, `end`, or `annotate` for an op with no
+  `start` creates the op without a start time and marks the flow `partial`.
+  No call count or edge is invented for it. Missing `root: true` on the first
+  `start` also leaves the flow `partial` with status `unknown`.
+- **Late parents.** When a parent flow arrives after its child, the child's
+  stored trace id is corrected. Link cycles break by treating the first flow
+  seen as the root.
+
+### Per-event rejection
+
+If every event in a batch is valid, the hub stores the whole batch and returns
+`200`. Otherwise each event is validated independently: valid events are
+stored, invalid events appear in `rejected` with `index` and `reason`, and the
+hub returns `207`.
+
+Only a malformed envelope (`v` not `1`, `events` not an array, or an empty
+`workspace`) or a batch over 1000 events rejects the whole request with `400`.
+
+### Limits
+
+These values match `ACTIVITY_LIMITS` in `packages/core/src/contract.ts`.
+
+| Limit | Value |
+| --- | --- |
+| Events per batch | 1000 |
+| Serialized size of one event | 64 KiB |
+| Length of an event `id` | 256 characters |
+| Tags per event | 32 |
+| `context` nesting depth | 32 |
+| JSON values inside one `context` | 10,000 |
+
+The HTTP body limit is `1000 * 64 KiB` so a batch inside these limits is never
+cut off at the HTTP layer. Larger bodies receive `413 body_too_large`.
+
+### Live feed and share limits
+
+- A `WS /v1/live` subscriber gets a `snapshot` frame, then `events` frames
+  after each commit, and a `heartbeat` every 15 s.
+- A slow client that does not accept a frame within 2 s is disconnected.
+- Reconnect with `after=<cursor>` to resume. A cursor older than retained
+  store history receives a new `snapshot` with `truncated: true`.
+- Public share routes (`/v1/shares/:token/*`, `GET /s/:token`, and
+  `WS /v1/shares/:token/live`) are limited to 60 requests per minute per client
+  IP using an in-memory bucket per hub replica. Over-limit HTTP calls return
+  `429 rate_limited`; WebSockets close with `4429`.
 
 ## Docker
+
+Multi-platform images (`linux/amd64` and `linux/arm64`) are published on
+[Docker Hub](https://hub.docker.com/r/atriarchsystems/tracery-hub).
 
 ```
 docker run --rm -p 127.0.0.1:8971:8971 -e TRACERY_AUTH=none atriarchsystems/tracery-hub:0.1.7
@@ -340,10 +400,48 @@ covering the same deployment (plus Ingress, ServiceMonitor and templated
 secrets) is at [`helm/`](https://github.com/Atriarch-Systems/tracery-graph/tree/main/apps/hub/helm#readme).
 
 Both run the hub as uid/gid `10001` with a read-only root filesystem, all
-capabilities dropped, no privilege escalation, `RuntimeDefault` seccomp and an
-`emptyDir` at `/tmp`. Keep those settings in your own manifests. The root
-[README's Kubernetes section](https://github.com/Atriarch-Systems/tracery-graph#kubernetes) has a copy-paste
-`securityContext` example.
+capabilities dropped, no privilege escalation, `RuntimeDefault` seccomp, and an
+`emptyDir` at `/tmp`. Keep those settings in your own manifests. With SQLite,
+mount a PVC at `/data` with `fsGroup: 10001`:
+
+```yaml
+spec:
+  template:
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: hub
+          image: atriarchsystems/tracery-hub:0.1.7
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+        - name: data
+          persistentVolumeClaim:
+            claimName: tracery-hub-data
+```
+
+The image has no shell. To inspect a pod, run Node
+(`kubectl exec <pod> -c hub -- node -p "process.getuid()"`) or attach an
+ephemeral debug container with
+`kubectl debug -it <pod> --image=busybox --target=hub`.
 
 ```
 kubectl create namespace tracery
@@ -437,6 +535,18 @@ package's subpath exports: `.` (`createServer`, `HubContext`,
 (`testConfig`, `createTestServer`, `bearer`, ... -- so an extensions
 package's own tests don't need to reach into this package's `tests/`
 directory, which ships source only, not `dist`).
+
+## Ecosystem
+
+Try the [live browser demo](https://atriarch.systems/demos/tracery/), read the
+[Tracery Graph overview](https://atriarch.systems/apps/tracery/), or follow the
+[agent integration guide](https://github.com/Atriarch-Systems/tracery-graph/blob/main/docs/AGENTS.md).
+
+- [`@atriarch-systems/tracery-core`](https://www.npmjs.com/package/@atriarch-systems/tracery-core): wire contract, validation, journal, reducers, and projection.
+- [`@atriarch-systems/tracery-client`](https://www.npmjs.com/package/@atriarch-systems/tracery-client): TypeScript emitter SDK, `HubClient`, and `ShareClient`.
+- [`@atriarch-systems/tracery-react`](https://www.npmjs.com/package/@atriarch-systems/tracery-react): embeddable `ActivityExplorer` component and hooks.
+- [`@atriarch-systems/tracery-visualizer`](https://www.npmjs.com/package/@atriarch-systems/tracery-visualizer): standalone React canvas graph component.
+- [`@atriarch-systems/tracery-hub`](https://www.npmjs.com/package/@atriarch-systems/tracery-hub): self-hosted server and web UI ([Docker Hub](https://hub.docker.com/r/atriarchsystems/tracery-hub)).
 
 ## Development
 

@@ -54,58 +54,71 @@ tracer.close()
 
 ## API
 
-- `ulid()` — a 26-character Crockford-base32 ULID, monotonic within a
-  millisecond, thread-safe. No dependency.
-- `ActivityTracer(transport, actor=None, flush_interval_ms=250, max_batch=500, max_queue=10000, clock=None)`
-  — owns the event queue and a background flush timer. `.dropped` counts
-  events dropped because the queue exceeded `max_queue`. `.flush()` drains
-  the queue now; `.close()` flushes, stops the timer, and closes the
-  transport.
-- `tracer.start_flow(id=None, label=None, link=None, context=None, actor=None)`
-  — starts a flow and its root op (`root=True`, `node` defaults to
+- `ulid()` returns a 26-character Crockford-base32 ULID, monotonic within a
+  millisecond and thread-safe. It has no external dependencies.
+- `ActivityTracer(*, transport, actor=None, flush_interval_ms=250, max_batch=500, max_queue=10000, clock=None)`
+  uses keyword-only arguments. It owns the event queue and background flush
+  timer. `.dropped` counts only local queue drops past `max_queue`. `.flush()`
+  drains the queue now. `.close()` flushes, stops the timer, and closes the
+  transport. Call `.close()` before exiting short-lived scripts because the
+  HTTP transport uses a daemon thread.
+- `tracer.start_flow(*, id=None, label=None, link=None, context=None, actor=None)`
+  starts a flow and its root op (`root=True`, `node` defaults to
   `actor["id"]` or `"flow"`, `name="flow"`, `kind` defaults to
   `actor["kind"]` or `"agent"`). Returns a `Flow`.
-- `flow.start(node, name, kind=None, label=None, parent=None, relation=None, data_from=None, context=None, tags=None)`
-  — starts a non-root op. If `parent` is omitted, the *current* op (see
-  contextvars below) is used automatically when it belongs to this flow.
-  Returns an `Op` with `.update()`, `.annotate()`, and
-  `.end(status=None, context=None, duration_ms=None)` (`duration_ms` is
-  computed from the clock's monotonic reading unless given; `status`
-  defaults to `"success"`).
-- `with flow.op(node=..., name=...) as op:` — a context manager: starts the
-  op, makes it (and the flow) "current" for the block via `contextvars` (so
-  nested `flow.start(...)` calls inside pick it up as an implicit parent),
-  and ends it on exit — `success` normally, or `error` with
-  `context={"error": exc.__class__.__name__}` (the exception's class name
-  only, never its message) if the block raised. The exception always
-  re-raises.
-- `current_flow` / `current_op` — the `contextvars.ContextVar`s that carry
-  "what's running right now" on this thread/task. Hand a background thread
-  the right call-context parent with `contextvars.copy_context()`:
+- `flow.start(*, node, name, kind=None, label=None, parent=None, relation=None, data_from=None, context=None, tags=None)`
+  uses keyword-only arguments and starts a non-root op. Unlike the TypeScript
+  client (where `parent` is always explicit), omitting `parent` inherits
+  `current_op` automatically when it belongs to this flow. Returns an `Op`
+  with `.update()`, `.annotate()`, and
+  `.end(status=None, context=None, duration_ms=None)`. `duration_ms` comes
+  from the clock's monotonic reading unless you pass it. `status` defaults to
+  `"success"`. `.update()` is ignored after `.end()`.
+- `with flow.op(node=..., name=...) as op:` starts the op, sets
+  `current_flow` and `current_op` via `contextvars`, and ends it on exit.
+  Normal exit uses `status="success"`. An exception ends it with
+  `status="error"` and `context={"error": type(exc).__name__}` (class name
+  only, never the message), then re-raises the exception. All arguments are
+  keyword-only.
+- `current_flow` and `current_op` hold the active flow and op for the current
+  thread or async task. Pass context to a background thread with
+  `contextvars.copy_context()`. A plain `threading.Thread` without copied
+  context has no implicit parent.
   ```python
   ctx = contextvars.copy_context()
   threading.Thread(target=lambda: ctx.run(worker)).start()
   ```
-  A plain `threading.Thread` with no copied context starts fresh — `flow.start`
-  inside it will not have an implicit parent.
-- `flow.spawn_link(op=None)` — returns the `ActivityLink` dict a subagent
-  flow needs to attach to this one (`{"parentFlow", "parentOp", "parentNode", "trace"?}`).
-  Defaults to spawning from the flow's root op. `"trace"` is included when
-  this flow can resolve its own trace id client-side (no link of its own, or
-  an explicit `link["trace"]`); otherwise it's left for the hub.
-- `flow.end(status=None, context=None)` — ends the flow's root op.
+- `flow.spawn_link(op=None)` returns the `ActivityLink` dict for a subagent
+  flow: `{"parentFlow", "parentOp", "parentNode", "trace"?}`. It defaults to
+  spawning from the flow's root op. `"trace"` is included when this flow knows
+  its trace id client-side (no link of its own, or an explicit `link["trace"]`).
+  Otherwise the hub resolves it by walking ancestors.
+- `flow.end(*, status=None, context=None)` ends the flow's root op.
 
 ### Transports
 
-- `HttpTransport(base_url, api_key, workspace=None, retries=5, backoff_ms=200, max_queue=10000)`
-  — a daemon background thread drains its own bounded `queue.Queue` and
-  POSTs batches to `{base_url}/v1/events` with `Authorization: Bearer` via
-  `urllib.request`. `send()` only enqueues and returns immediately — it
-  never blocks the caller on the actual HTTP call, and never raises.
-  Retries network errors and 5xx with exponential backoff; 4xx is dropped,
-  not retried. `.dropped` counts events dropped because its own delivery
-  queue was full.
-- `MemoryTransport()` — records every batch on `.batches`; for tests.
+- `HttpTransport(*, base_url, api_key=None, workspace=None, retries=5, backoff_ms=200, max_queue=10000, timeout_s=10.0)`
+  uses keyword-only arguments. A daemon background thread drains a bounded
+  `queue.Queue` and posts batches to `{base_url}/v1/events` with
+  `Authorization: Bearer` when `api_key` is set. `send()` only enqueues and
+  returns immediately without raising. HTTP redirects are refused so Bearer
+  keys are never replayed to another host. It retries network errors and 5xx
+  responses with exponential backoff. Any 2xx response (including `207`
+  partial-accept) is treated as done, and 4xx responses are dropped.
+  `.dropped` counts events dropped because its own delivery queue was full.
+- `MemoryTransport()` records every batch on `.batches` for tests.
+
+## Ecosystem
+
+Try the [live browser demo](https://atriarch.systems/demos/tracery/), read the
+[Tracery Graph overview](https://atriarch.systems/apps/tracery/), or follow the
+[agent integration guide](https://github.com/Atriarch-Systems/tracery-graph/blob/main/docs/AGENTS.md).
+
+- [`@atriarch-systems/tracery-core`](https://www.npmjs.com/package/@atriarch-systems/tracery-core): wire contract, validation, journal, reducers, and projection.
+- [`@atriarch-systems/tracery-client`](https://www.npmjs.com/package/@atriarch-systems/tracery-client): TypeScript emitter SDK, `HubClient`, and `ShareClient`.
+- [`@atriarch-systems/tracery-react`](https://www.npmjs.com/package/@atriarch-systems/tracery-react): embeddable `ActivityExplorer` component and hooks.
+- [`@atriarch-systems/tracery-visualizer`](https://www.npmjs.com/package/@atriarch-systems/tracery-visualizer): standalone React canvas graph component.
+- [`@atriarch-systems/tracery-hub`](https://www.npmjs.com/package/@atriarch-systems/tracery-hub): self-hosted server and web UI ([Docker Hub](https://hub.docker.com/r/atriarchsystems/tracery-hub)).
 
 ## Development
 

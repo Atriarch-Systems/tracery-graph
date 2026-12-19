@@ -59,15 +59,41 @@ counts or activity change. Attach application data to a node's `data` field
 to retrieve it in `onNodeSelect`. The component keeps layout coordinates
 separate from the objects you provide.
 
-`ActivityNode<Data>`, `ActivityEdge<Data>`, `ActivityGroup`, `NodePresentation`, `Activity`, `ActivityGraphProps` and `ActivityGraphHandle` are exported. `./types` is a renderer-free import. `VISUALIZER_CONTRACT_VERSION` is 3; it versions the presentation contract, not any WebSocket protocol. The data parameter lets each application retain strongly typed inspector data.
-
-All times are epoch milliseconds. `highlighted` lights an item; `completedAt` fades that highlight to gray; `removedAt` fades it out. The application removes expired items from its arrays. `updatedAt` animates a call traveling along an edge. Distinct edge IDs preserve incoming/outgoing and different relationship counts. Edge curvature, labels and accent are caller configuration. An edge's label pill is drawn when its `count` is above 1, when `showLabel` is set, or when either end is selected; it reads `invoke` for a single edge and `invoke ×3` for a repeated one, and an unnamed single edge has no pill. Different node types are presets of the same card, not renderer subclasses.
-
-Executing nodes pulse with a breathing border and indicator. `active` defaults to `status === 'running'`; set it explicitly to preserve an error state while another operation on the same node is still executing. Completed or unhighlighted nodes never pulse. Reduced motion keeps a static active border and indicator.
-
-Give the host a nonzero height. Supply `apiRef` for `fitView()`, `view` for initial framing, and `layoutKey` to reset remembered positions between isolated workspaces. Controlled selection uses `selectedNodeId` and `onNodeSelect`. `onNodeMove` reports drag positions without mutating application state; `onGroupMove` reports a whole-group drag the same way — see "Draggable groups" below. `onNodeActivate` reports a double-click or an Enter keypress on the selected node — see "Groups and traces" below. Arrow keys select nodes, Enter activates the selected node, Escape clears, and F fits the view. Reduced motion follows system settings or an explicit prop. Drawing pauses after settling/fading and while hidden/offscreen.
-
-The renderer is loaded only in a browser, so importing the package during SSR is safe. Fonts use system-ui and no global stylesheet is installed. Consumers can freely wrap the component with their own toolbar, inspector and overlays.
+- Keep node and edge IDs stable across renders. Pass new arrays when labels,
+  counts, or activity change. Attach application data to a node's `data` field
+  to retrieve it in `onNodeSelect`. Layout coordinates stay separate from the
+  objects you pass.
+- Exports include `ActivityNode<Data>`, `ActivityEdge<Data>`, `ActivityGroup`,
+  `NodePresentation`, `Activity`, `ActivityGraphProps`, and
+  `ActivityGraphHandle`. Import `./types` for a renderer-free type entry point.
+  `VISUALIZER_CONTRACT_VERSION` is `3` (it versions this presentation
+  contract, not any WebSocket protocol).
+- All timestamps are epoch milliseconds: `highlighted` lights an item,
+  `completedAt` fades the highlight to gray, and `removedAt` fades the item
+  out. Remove expired items from your arrays in application code. `updatedAt`
+  animates a call traveling along an edge.
+- Distinct edge IDs keep incoming, outgoing, and multi-relationship counts
+  separate. Callers configure edge curvature, labels, and accents. An edge
+  label pill renders when `count` is above 1, when `showLabel` is set, or when
+  either end is selected. It reads `invoke` for count 1 and `invoke x3` for
+  count 3; unnamed single edges have no pill.
+- Running nodes pulse with a breathing border and indicator. `active` defaults
+  to `status === 'running'`. Set it explicitly to keep an error state visible
+  while another operation on the same node is still running. Completed or
+  unhighlighted nodes never pulse. Reduced motion draws a static active border.
+- Give the host container a nonzero height. Pass `apiRef` for `fitView()` and
+  `toImage()`, `view` for initial framing, and `layoutKey` to reset remembered
+  positions between isolated workspaces.
+- Controlled selection uses `selectedNodeId` and `onNodeSelect`. `onNodeMove`
+  reports individual drags without mutating your objects. `onGroupMove`
+  reports whole-group drags. `onNodeActivate` fires on double-click or `Enter`
+  on the selected node.
+- Keyboard controls: arrow keys select nodes, `Enter` activates the selected
+  node, `Escape` clears selection, and `F` fits the view.
+- The canvas renderer loads only in the browser, so importing the package
+  during SSR is safe. Fonts use `system-ui` and no global stylesheet is
+  installed. Drawing pauses after settling or fading, and while hidden or
+  offscreen.
 
 ## Live motion
 
@@ -120,8 +146,8 @@ preference by default. Pass `motion={false}` to disable motion for everyone.
 
 ## Canvas theming
 
-Every canvas color -- node fills/borders/text, edge lines/arrows/labels, the
-traveling-call dot, and group hull fallback colors -- comes from a
+Every canvas color (node fills, borders, text, edge lines, arrows, labels, the
+traveling-call dot, and group hull fallback colors) comes from a
 `GraphTheme`, passed as `Partial<GraphTheme>` on `ActivityGraphProps.theme`.
 Unset fields fall back to `DEFAULT_GRAPH_THEME` (the exact look you get by
 omitting `theme` entirely), so a partial override only touches what it names:
@@ -141,8 +167,7 @@ const oceanGraph: Partial<GraphTheme> = {
 ```
 
 A node's own `presentation.accent` and a group's own `accent` always win over
-the theme's fallback accent fields (`nodeAccentFallback`/`groupAccentFallback`)
--- the theme only supplies a color for the case where the consumer's data
+the theme's fallback accent fields (`nodeAccentFallback` and `groupAccentFallback`). The theme only supplies a color when the consumer's data
 supplied none. `resolveGraphTheme(partial?)` (used internally, and available
 to consumers building layered themes) fills in every unset field explicitly.
 
@@ -196,13 +221,13 @@ feed into force layout or `placeBranches`; two nodes in the same group are laid 
 A one- or two-member group draws a padded, rounded bounding rectangle (a true hull is a
 visually thin sliver at that size); three or more members draw a rounded convex hull around
 the padded card boxes. `dimmed: true` renders that group's hull and every member node at 45%
-alpha — use it to recede ancestor flows behind the flow in focus. A group with no current
+alpha. Use it to recede ancestor flows behind the flow in focus. A group with no current
 members draws nothing.
 
 ### Draggable groups
 
 In `layoutMode="guided"` (the only mode where node positions are pinned at all), clicking and
-dragging inside a group's hull — anywhere in its padded background, away from every node —
+dragging inside a group's hull (anywhere in its padded background, away from every node)
 moves every member of that group together, preserving their positions relative to each other.
 A click that lands on a node instead is never hijacked: individual nodes keep dragging exactly
 as before, independently, whether or not they belong to a group, and a group drag never blocks
@@ -225,21 +250,34 @@ truly empty background.
 moved member's final `{ id, x, y }`. Every one of those members also gets its own `onNodeMove`
 call in the same shape an individual drag already produces (an anchored member snaps back to
 its home position instead, exactly like an anchored node's own individual drag, and is excluded
-from both callbacks since it never actually moved) — `onGroupMove` is additional, not a
+from both callbacks since it never actually moved). `onGroupMove` is additional, not a
 replacement, so existing `onNodeMove`-based persistence needs no changes to pick up a whole
 group's move. It is optional; omit it and a group drag behaves like a bundle of individual
 drags with nothing extra to observe.
 
 `ActivityEdge.kind` distinguishes three relationships, default `'call'`. `'data'` draws a dashed
 line and is excluded from `placeBranches` parent selection and from force-link pull. `'spawn'`
-draws slightly thicker in the edge's accent color with a small hollow circle at the source end — the
-convention for "this flow spawned that one" — and, like `'data'`, gets force-link strength 0 so
+draws slightly thicker in the edge's accent color with a small hollow circle at the source end. It is the
+convention for "this flow spawned that one", and like `'data'`, it gets force-link strength 0 so
 spawned subgraphs don't get yanked back toward their spawner.
 
 `ActivityGraphProps.onNodeActivate` fires with the node when a user double-clicks it (two
 `onNodeClick`s on the same node within 350ms; react-force-graph-2d has no native dblclick) or
 presses Enter while that node is selected. A trace explorer can use it to jump into a spawned
 child flow's group.
+
+## Ecosystem
+
+This component works standalone with any data source. For the full Tracery
+Graph stack, try the [live browser demo](https://atriarch.systems/demos/tracery/),
+read the [Tracery Graph overview](https://atriarch.systems/apps/tracery/), or
+follow the [agent integration guide](https://github.com/Atriarch-Systems/tracery-graph/blob/main/docs/AGENTS.md).
+
+- [`@atriarch-systems/tracery-core`](https://www.npmjs.com/package/@atriarch-systems/tracery-core): wire contract, validation, journal, reducers, and projection.
+- [`@atriarch-systems/tracery-client`](https://www.npmjs.com/package/@atriarch-systems/tracery-client): TypeScript emitter SDK, `HubClient`, and `ShareClient`.
+- [`@atriarch-systems/tracery-react`](https://www.npmjs.com/package/@atriarch-systems/tracery-react): embeddable `ActivityExplorer` component and hooks.
+- [`@atriarch-systems/tracery-visualizer`](https://www.npmjs.com/package/@atriarch-systems/tracery-visualizer): standalone React canvas graph component.
+- [`@atriarch-systems/tracery-hub`](https://www.npmjs.com/package/@atriarch-systems/tracery-hub): self-hosted server and web UI ([Docker Hub](https://hub.docker.com/r/atriarchsystems/tracery-hub)).
 
 ## Development
 
@@ -278,4 +316,4 @@ notices when distributing them. These acknowledgments do not replace their licen
 
 ## Support
 
-☕ Tracery Graph is free and open source. If it saves you time, [buy me a coffee](https://ko-fi.com/demonslyr).
+Tracery Graph is free and open source. If it saves you time, [buy me a coffee](https://ko-fi.com/demonslyr).

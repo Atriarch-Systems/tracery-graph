@@ -2,7 +2,21 @@
   "name": "@atriarch-systems/tracery-core",
   "version": "0.1.7",
   "license": "Apache-2.0",
-  "description": "Tracery Graph event validation, activity history, flow and trace assembly, and graph projection for Node.js and browsers.",
+  "description": "Framework-free TypeScript event contract, validator, journal, flow and trace reducers, and graph projection for Tracery Graph.",
+  "keywords": [
+    "tracery",
+    "tracery-graph",
+    "agent-observability",
+    "llm-tracing",
+    "ai-agents",
+    "multi-agent",
+    "execution-graph",
+    "activity-graph",
+    "event-sourcing",
+    "dag",
+    "typescript",
+    "atriarch"
+  ],
   "type": "module",
   "engines": {
     "node": ">=22.13"
@@ -17,7 +31,7 @@
     "type": "ko-fi",
     "url": "https://ko-fi.com/demonslyr"
   },
-  "homepage": "https://github.com/Atriarch-Systems/tracery-graph/tree/main/packages/core#readme",
+  "homepage": "https://atriarch.systems/apps/tracery/",
   "bugs": {
     "url": "https://github.com/Atriarch-Systems/tracery-graph/issues"
   },
