@@ -4,7 +4,8 @@ Agent activity graphs: an event contract, pure reducers, a React canvas
 visualizer, emitter SDKs (TS + Python) and a standalone hub server that stores
 and draws activity pushed by many applications.
 
-Read `docs/SPEC.md` before changing anything. `packages/core/src/contract.ts` is
+Integrating Tracery Graph into another application? Read `docs/AGENTS.md` (indexed by `llms.txt`).
+Working on this repository itself? Read `docs/SPEC.md` before changing anything. `packages/core/src/contract.ts` is
 the wire contract; a change there is a versioned contract change with a golden test.
 
 ## Layout

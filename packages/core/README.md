@@ -51,10 +51,11 @@ if (!result.ok) {
 }
 ```
 
-`validateEvent`/`validateBatch` never throw. They return a canonical, trimmed
-event/batch (unknown fields are dropped) or `{ ok: false, reason }` with a
-precise reason string. Limits (`ACTIVITY_LIMITS`) are enforced: 1000 events per
-batch, 64 KB per event, 256-char ids, 32 tags.
+`validateEvent` and `validateBatch` never throw. They return a canonical, trimmed
+event or batch (unknown fields are dropped) or `{ ok: false, reason }` with a
+reason string. Limits (`ACTIVITY_LIMITS`) are enforced: 1000 events per batch,
+64 KiB per event, 256-char ids, 32 tags, `context` nesting depth 32, and
+10,000 JSON values inside one `context`.
 
 ## Journal
 
@@ -81,6 +82,14 @@ flow.trace;    // resolved trace id (SPEC.md §1 "Trace resolution")
 
 const single = buildFlow(journal.eventsForFlow('flow:parent')); // fast path
 ```
+
+In-process `Flow` values use `ReadonlyMap` for `ops` and `nodes`. When you
+query a hub with `HubClient` from
+[`@atriarch-systems/tracery-client`](https://www.npmjs.com/package/@atriarch-systems/tracery-client),
+the JSON response uses plain objects instead.
+
+When multiple events set a node's `label`, the last non-empty label in
+`(ts, seq ?? 0, arrival)` order wins.
 
 ## Traces
 
@@ -151,9 +160,21 @@ const flows = buildSampleFlows();          // ReadonlyMap<string, Flow>, 3 flows
 flows.get(sampleFlowIds.research2)?.status; // 'error'
 ```
 
+## Ecosystem
+
+Try the [live browser demo](https://atriarch.systems/demos/tracery/), read the
+[Tracery Graph overview](https://atriarch.systems/apps/tracery/), or follow the
+[agent integration guide](https://github.com/Atriarch-Systems/tracery-graph/blob/main/docs/AGENTS.md).
+
+- [`@atriarch-systems/tracery-core`](https://www.npmjs.com/package/@atriarch-systems/tracery-core): wire contract, validation, journal, reducers, and projection.
+- [`@atriarch-systems/tracery-client`](https://www.npmjs.com/package/@atriarch-systems/tracery-client): TypeScript emitter SDK, `HubClient`, and `ShareClient`.
+- [`@atriarch-systems/tracery-react`](https://www.npmjs.com/package/@atriarch-systems/tracery-react): embeddable `ActivityExplorer` component and hooks.
+- [`@atriarch-systems/tracery-visualizer`](https://www.npmjs.com/package/@atriarch-systems/tracery-visualizer): standalone React canvas graph component.
+- [`@atriarch-systems/tracery-hub`](https://www.npmjs.com/package/@atriarch-systems/tracery-hub): self-hosted server and web UI ([Docker Hub](https://hub.docker.com/r/atriarchsystems/tracery-hub)).
+
 ## Development
 
-From the [repository root](https://github.com/Atriarch-Systems/tracery-graph), run
+From the [repository root](https://github.com/Atriarch-Systems/tracery-graph), run the following commands.
 
 ```sh
 npm ci

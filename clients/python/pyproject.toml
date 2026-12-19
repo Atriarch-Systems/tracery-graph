@@ -5,7 +5,17 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "atriarch-tracery-graph"
 version = "0.1.0"
-description = "Tracery Graph emitter SDK: stdlib-only Python client for the Tracery Graph wire contract."
+description = "Stdlib-only Python emitter SDK for Tracery Graph with batched activity events, contextvars parent propagation, and linked subagent flows."
+keywords = [
+  "tracery",
+  "tracery-graph",
+  "agent-observability",
+  "llm-tracing",
+  "ai-agents",
+  "multi-agent",
+  "tracing",
+  "telemetry",
+]
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
@@ -21,7 +31,9 @@ classifiers = [
 dependencies = []
 
 [project.urls]
-Homepage = "https://github.com/Atriarch-Systems/tracery-graph/tree/main/clients/python#readme"
+Homepage = "https://atriarch.systems/apps/tracery/"
+Demo = "https://atriarch.systems/demos/tracery/"
+Documentation = "https://github.com/Atriarch-Systems/tracery-graph/tree/main/clients/python#readme"
 Repository = "https://github.com/Atriarch-Systems/tracery-graph"
 Issues = "https://github.com/Atriarch-Systems/tracery-graph/issues"
 Funding = "https://ko-fi.com/demonslyr"

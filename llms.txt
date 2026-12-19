@@ -1,0 +1,31 @@
+# Tracery Graph
+
+> Open-source agent activity graphs by Atriarch Systems. Turns four event types (`start`, `update`, `end`, `annotate`) into live call graphs, linked multi-agent traces, and an embeddable React explorer.
+
+- Live browser demo: https://atriarch.systems/demos/tracery/
+- Product page: https://atriarch.systems/apps/tracery/
+- GitHub repository: https://github.com/Atriarch-Systems/tracery-graph
+- Docker Hub image: https://hub.docker.com/r/atriarchsystems/tracery-hub
+
+## Start here for coding agents
+
+- [Agent integration guide](docs/AGENTS.md): Package selection matrix, verified TypeScript/Python/HTTP/React snippets, wire invariants, gotchas checklist, and verification commands.
+- [Wire and system specification](docs/SPEC.md): Full contract, flow and trace reducer rules, visualizer projection, SDK behavior, hub API, and extensions seam.
+- [Getting started walkthrough](docs/GETTING-STARTED.md): Running the hub locally, with Docker Compose and API keys, emitting events, embedding React, and configuring the Claude Code plugin.
+- [Repository contributor guide](CLAUDE.md): Layout, build commands, and conventions for working inside `tracery-graph` itself.
+
+## Package guides and npm links
+
+- [@atriarch-systems/tracery-hub](apps/hub/README.md) (https://www.npmjs.com/package/@atriarch-systems/tracery-hub): Self-hosted server, stores (`memory`, `sqlite`, `postgres`), HTTP/WS API, limits, Docker, Kubernetes, and extensions.
+- [@atriarch-systems/tracery-client](packages/client/README.md) (https://www.npmjs.com/package/@atriarch-systems/tracery-client): TypeScript emitter SDK (`ActivityTracer`), `HubClient`, and `ShareClient`.
+- [@atriarch-systems/tracery-react](packages/react/README.md) (https://www.npmjs.com/package/@atriarch-systems/tracery-react): Embeddable `ActivityExplorer`, live hub and journal hooks, and theme presets.
+- [@atriarch-systems/tracery-core](packages/core/README.md) (https://www.npmjs.com/package/@atriarch-systems/tracery-core): Wire contract, validation, `Journal`, flow and trace reducers, projection, and fixtures.
+- [@atriarch-systems/tracery-visualizer](packages/visualizer/README.md) (https://www.npmjs.com/package/@atriarch-systems/tracery-visualizer): Standalone React canvas graph component (`ActivityGraph`) with guided branch layout and groups.
+- [atriarch-tracery-graph (Python)](clients/python/README.md): Stdlib-only Python emitter SDK (`atriarch.tracery`), installable from a checkout.
+- [Claude Code plugin](plugins/claude-code/README.md) and [plugin reference](docs/CLAUDE-CODE-PLUGIN.md): Hook mapping, redaction, and subagent correlation.
+
+## Additional guides
+
+- [Sharing and exports](docs/SHARING.md): Public share links, default redaction, PNG download, and self-contained HTML export.
+- [Demos](docs/DEMOS.md): Runnable local demos and screenshots.
+- [Tracery Cloud](docs/CLOUD.md): Managed service and enterprise `HubExtensions` seam.

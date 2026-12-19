@@ -4,14 +4,13 @@
 > first ([README](../README.md#install)), then run the commands below from the
 > repository root.
 
-Three ways to see Tracery Graph run, one per distribution mode from the root
-[README](../README.md#usage-modes): the Claude Code plugin, the npm library
-(no server), and the standalone hub — plus a fourth section on sharing
-(`docs/SHARING.md`), a feature of the hub rather than its own distribution
-mode. Each section below is self-contained: what it demonstrates, the exact
-commands, what you should see, a screenshot, and a short
-capabilities/limitations table for that version specifically (sourced from
-the root [README](../README.md) and [`CLOUD.md`](CLOUD.md)).
+Three ways to see Tracery Graph run, one per integration path from the root
+[README](../README.md#choose-your-path): the Claude Code plugin, the npm library
+(no server), and the standalone hub, plus a fourth section on sharing
+(`docs/SHARING.md`), which is a hub feature. Each section below is
+self-contained: what it demonstrates, the exact commands, what you should see,
+a screenshot, and a short capabilities and limitations table for that mode
+(sourced from [apps/hub/README.md](../apps/hub/README.md) and [`CLOUD.md`](CLOUD.md)).
 
 All three assume a hub is already running. The commands below target the
 demo hub used to build these screenshots: a Docker container named
@@ -77,10 +76,10 @@ Opening either deep link in a browser shows that flow in the same hosted
 explorer the standalone hub demo below uses — a running Claude Code session
 renders exactly like any other producer's activity.
 
-**No-key alternative**: the commands above target the fixed-key demo hub
-used for these screenshots. Against a hub you start yourself with
-`node apps/hub/bin/hub.mjs` (local mode, no `TRACERY_API_KEYS`, task: "local
-mode"), the whole quick start drops the key entirely:
+**No-key alternative:** The commands above target the fixed-key demo hub
+used for these screenshots. Against a hub started with
+`node apps/hub/bin/hub.mjs` (local mode with no `TRACERY_API_KEYS`), omit the
+key:
 
 ```sh
 node apps/hub/bin/hub.mjs
@@ -134,7 +133,7 @@ the whole thing ends and starts over with new flow ids.
 
 ![The embedded example mid-animation: a research flow's plan and search ops running, no hub connected](images/embedded.png)
 
-**Capabilities / limitations** (this distribution, [README](../README.md) "Quick start: library", [`packages/react/README.md`](../packages/react/README.md)):
+**Capabilities and limitations** (this distribution, [`packages/react/README.md`](../packages/react/README.md)):
 
 | Capability | Detail |
 | --- | --- |
@@ -205,17 +204,17 @@ history and merged context in the inspector.
 
 ![Whole-trace scope: three groups joined by spawn edges](images/hub-trace.png)
 
-**Capabilities / limitations** (this distribution, [README](../README.md) "Status", [`CLOUD.md`](CLOUD.md)):
+**Capabilities and limitations** (this distribution, [`apps/hub/README.md`](../apps/hub/README.md), [`CLOUD.md`](CLOUD.md)):
 
 | Capability | Detail |
 | --- | --- |
-| Storage | `memory` (default; nothing survives a restart) or `sqlite` (durable, single file, the demo hub's mode) |
-| Replicas | single-replica only — `replicas: 1`, `strategy: Recreate`; no Postgres-backed store or multi-replica HA yet (roadmap) |
-| Flow index | in-memory, rebuilt from the store on every boot |
-| Live feed | `WS /v1/live`, reconnects with backoff; the React source falls back to polling after two consecutive failures |
-| Auth | `node apps/hub/bin/hub.mjs` (or any loopback-bound hub) with no `TRACERY_API_KEYS` runs "local mode" -- no key, single `default` workspace, full access; otherwise static API keys (`TRACERY_API_KEYS`/`_FILE`), each bound to one workspace + roles, or a `*` operator key naming a workspace per request; no OIDC/SSO yet (roadmap) |
-| Tracery Cloud / self-hosted enterprise | audit log + RBAC scopes + SSO, offered by a separate `HubExtensions` module (`docs/CLOUD.md`), not part of this repository; the community hub is fully functional — ingest, storage, retention, live feed, hosted UI — with no extensions module at all |
-| Retention / export | bounded by `TRACERY_RETENTION_HOURS`; no workspace-level data export beyond the audit log's own NDJSON export (roadmap) |
+| Storage | `memory` (default, lost on restart), `sqlite` (durable single WAL file), or `postgres` (durable, multi-replica) |
+| Replicas | Single replica for `memory` and `sqlite` (`replicas: 1`, `strategy: Recreate`); multiple replicas supported with `TRACERY_STORE=postgres` |
+| Flow index | In-memory index backed by a materialized `flows` table in `sqlite` and `postgres` so restarts reload flows without re-reducing every event |
+| Live feed | `WS /v1/live`, reconnects with backoff; `useHubSource` falls back to polling after two consecutive socket failures |
+| Auth | Loopback hub with no `TRACERY_API_KEYS` runs in local mode (no key, single `default` workspace, full access); otherwise static API keys (`TRACERY_API_KEYS` or `TRACERY_API_KEYS_FILE`) bound to a workspace and roles, or a `*` operator key naming a workspace per request; SSO/OIDC is provided via `HubExtensions` |
+| Tracery Cloud and enterprise extensions | Audit log, RBAC scopes, and SSO ship in a separate `HubExtensions` module (`docs/CLOUD.md`); the open-source hub runs without any extensions module or license key |
+| Retention and export | Bounded by `TRACERY_RETENTION_HOURS` and `TRACERY_MAX_EVENTS_PER_WORKSPACE`; per-flow and per-trace offline HTML export via `/v1/flows/:id/export.html` and `/v1/traces/:id/export.html` |
 
 ## 4. Sharing
 
